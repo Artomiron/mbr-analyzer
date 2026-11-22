@@ -2681,12 +2681,28 @@ function renderChartCum() {
       label:"Cumulative profit ($)",data:data,
       backgroundColor:"rgba(79,70,229,0.12)",borderColor:CHC("--accent"),
       borderWidth:2,fill:true,
-      pointRadius:RT.length>200?0:2,pointHoverRadius:4,tension:0.3
+      pointRadius:RT.length>200?0:2,pointHoverRadius:6,pointHoverBackgroundColor:CHC("--accent"),pointHoverBorderColor:"#fff",pointHoverBorderWidth:2,tension:0.3
     }]},
+    plugins:[{
+      id:"cumHover",
+      // the cursor may be a bit to the right of the last point (padding area): treat it as the last point
+      beforeEvent:function(ch,args){
+        var ev=args.event, a=ch.chartArea; if(!a||ev.x==null) return;
+        if(ev.x>a.right&&ev.x<=ch.width&&ev.y>=a.top&&ev.y<=a.bottom){ ev.x=a.right; args.inChartArea=true; }
+      },
+      afterDatasetsDraw:function(ch){
+        var act=ch.tooltip&&ch.tooltip.getActiveElements?ch.tooltip.getActiveElements():[]; if(!act.length) return;
+        var x=act[0].element.x, a=ch.chartArea, c=ch.ctx;
+        c.save(); c.beginPath(); c.moveTo(x,a.top); c.lineTo(x,a.bottom); c.lineWidth=1; c.setLineDash([4,4]); c.strokeStyle=CV("--faint"); c.stroke(); c.restore();
+      }
+    }],
     options:{responsive:true,maintainAspectRatio:false,
-      plugins:{legend:{display:false},tooltip:{callbacks:{
-        title:function(it){return "Tournament #"+it[0].label;},
-        label:function(it){return (it.raw>=0?"+":"")+it.raw.toFixed(2)+"$";}
+      layout:{padding:{right:28}},
+      interaction:{mode:"index",intersect:false,axis:"x"},
+      plugins:{legend:{display:false},tooltip:{mode:"index",intersect:false,displayColors:false,padding:10,titleFont:{size:12},bodyFont:{size:13,weight:"600"},callbacks:{
+        title:function(it){ var t=RT[it[0].dataIndex]; return "#"+it[0].label+(t&&t.date?" · "+tlFmtDate(t.date):""); },
+        label:function(it){ return "Profit: "+(it.raw>=0?"+":"")+it.raw.toFixed(2)+"$"; },
+        afterLabel:function(it){ var t=RT[it.dataIndex]; if(!t) return ""; var net=t.prize-(t.buyin+t.rake+t.bountyPool); return "This tournament: "+(net>=0?"+":"")+net.toFixed(2)+"$"+(t.place?" · place "+t.place:""); }
       }}},
       scales:{
         x:{title:{display:true,text:"Tournament #",font:{size:11},color:CHC("--faint")},ticks:{maxTicksLimit:12,font:{size:10},color:CHC("--faint")},grid:{color:CHC("--grid")}},
@@ -2887,5 +2903,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.22</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.23</div>
 </body></html>
