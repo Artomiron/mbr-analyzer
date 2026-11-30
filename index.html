@@ -177,6 +177,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,.hi:focus-visible,
 .btable{width:100%;border-collapse:collapse;font-size:12.5px}
 .btable th{text-align:left;padding:.5rem .7rem;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border-bottom:1px solid var(--line);background:var(--soft-2)}
 .btable td{padding:.55rem .7rem;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.btable .r{text-align:right;font-variant-numeric:tabular-nums}
 .btable tbody tr:hover td{background:var(--hover-a)}.btable tr:last-child td{border-bottom:none}
 .c-blue{color:var(--accent)}.c-green{color:var(--ok)}.c-red{color:var(--bad)}.c-amber{color:var(--warn)}
 
@@ -253,6 +254,7 @@ details[open]>summary::before{transform:rotate(90deg)}
           <button class="btn" style="font-size:11px;padding:.2rem .65rem" onclick="selectAllHHMonths(false)">None</button>
         </div>
       </div>
+      <div id="tier-bar-hh" class="tierbar" style="margin-bottom:.6rem"></div>
       <div class="month-grid" id="hh-month-filter"></div>
     </div>
     <div class="sgrid" id="hh-sg"></div>
@@ -315,8 +317,10 @@ details[open]>summary::before{transform:rotate(90deg)}
           <button class="btn" style="font-size:11px;padding:.2rem .65rem" onclick="selectAllMonths(false)">None</button>
         </div>
       </div>
+      <div id="tier-bar-res" class="tierbar" style="margin-bottom:.6rem"></div>
       <div class="month-grid" id="month-filter"></div>
     </div>
+    <div id="res-tiers"></div>
     <div class="sgrid" id="res-sg"></div>
     <div class="alert a-amber" style="font-size:12px" id="res-prize-alert"><strong>MBR $0.25:</strong> &nbsp;<span class="pill p-blue">1° $1.00</span> <span class="pill p-gray">2° $0.75</span> <span class="pill p-gray">3° $0.50</span> fixed &nbsp;+&nbsp; Mystery Bounty ($0.25–$10,000). Places 4–9 = bounty only.</div>
     <div class="stabs" id="res-stabs">
@@ -489,9 +493,31 @@ var FIXED_PRIZES = CONFIGS["1.00"].fixedPrizes;
 var AVG_BOUNTY_EV = CONFIGS["1.00"].avgBountyEV;
 var BOUNTY_DIST = CONFIGS["1.00"].bountyDist;
 var TIERS = CONFIGS["1.00"].tiers;
+var TIERSEL="all";
+function tierKey(c){ return (Math.round(c*100)/100).toFixed(2); }
+function tierLabel(k){ return "$"+(+k); }
+// unknown buy-in (e.g. $3): scale the $1 structure; the real buy-in is always read from the file
+function ensureCfg(key){
+  if(CONFIGS[key]) return CONFIGS[key];
+  var f=parseFloat(key)/1.00, b=CONFIGS["1.00"], r2=function(x){return Math.round(x*100)/100;};
+  CONFIGS[key]={label:"MBR "+tierLabel(key), approx:true, buyin:r2(b.buyin*f), rake:r2(b.rake*f), bountyPool:r2(b.bountyPool*f),
+    fixedPrizes:{1:r2(4*f),2:r2(3*f),3:r2(2*f)}, avgBountyEV:b.avgBountyEV*f,
+    bountyDist:b.bountyDist.map(function(v){return {val:r2(v.val*f),prob:v.prob,label:"$"+r2(v.val*f).toLocaleString("en-US")};}),
+    tiers:b.tiers.map(function(x){return Math.round(x*f);})};
+  return CONFIGS[key];
+}
+function hTier(h){
+  if(h.tier) return h.tier;
+  var m=(h.raw||"").match(/Mystery Battle Royale \$([\d.]+)/i);
+  h.tier=m?tierKey(parseFloat(m[1])):"?"; return h.tier;
+}
+function tierList(){
+  var set={}; allRT.forEach(function(t){ if(t.tier) set[t.tier]=1; }); HH.forEach(function(h){ var k=hTier(h); if(k!=="?") set[k]=1; });
+  return Object.keys(set).sort(function(a,b){return parseFloat(a)-parseFloat(b);});
+}
 function applyConfig(key){
   ACTIVE_CONFIG=key;
-  var c=CONFIGS[key];
+  var c=ensureCfg(key);
   FIXED_PRIZES=c.fixedPrizes;
   AVG_BOUNTY_EV=c.avgBountyEV;
   BOUNTY_DIST=c.bountyDist;
@@ -507,7 +533,7 @@ function updateConfigUI(){
   var maxB=c.bountyDist[c.bountyDist.length-1];
   var minB=c.bountyDist[0];
   var alertEl=document.getElementById("res-prize-alert");
-  if(alertEl) alertEl.innerHTML="<strong>"+c.label+":</strong> &nbsp;<span class=\"pill p-blue\">1&deg; $"+fp[1].toFixed(2)+"</span> <span class=\"pill p-gray\">2&deg; $"+fp[2].toFixed(2)+"</span> <span class=\"pill p-gray\">3&deg; $"+fp[3].toFixed(2)+"</span> fixed &nbsp;+&nbsp; Mystery Bounty ("+minB.label+"&ndash;"+maxB.label+"). Places 4&ndash;9 = bounty only.";
+  if(alertEl) alertEl.innerHTML="<strong>"+c.label+":</strong> &nbsp;<span class=\"pill p-blue\">1&deg; $"+fp[1].toFixed(2)+"</span> <span class=\"pill p-gray\">2&deg; $"+fp[2].toFixed(2)+"</span> <span class=\"pill p-gray\">3&deg; $"+fp[3].toFixed(2)+"</span> fixed &nbsp;+&nbsp; Mystery Bounty ("+minB.label+"&ndash;"+maxB.label+"). Places 4&ndash;9 = bounty only."+(c.approx?" <span style=\"color:var(--muted)\">Призи й баунті масштабовано від $1; бай-ін береться з файлів точно.</span>":"");
   var biEl=document.getElementById("info-buyin");
   if(biEl) biEl.textContent="$"+(c.buyin+c.rake+c.bountyPool).toFixed(2)+" ("+c.buyin+"+"+c.rake+"+"+c.bountyPool+")";
   var pEl=document.getElementById("info-pool"); if(pEl) pEl.textContent="18\u00d7$"+c.bountyPool+" = $"+(18*c.bountyPool).toFixed(2);
@@ -566,12 +592,14 @@ async function forgetAll(){
   location.reload();
 }
 function syncTier(){
+  if(TIERSEL!=="all"&&tierList().indexOf(TIERSEL)<0) TIERSEL="all";
+  if(TIERSEL!=="all"){ applyConfig(TIERSEL); return; }
   var cnt={}; allRT.forEach(function(t){ if(t.tier) cnt[t.tier]=(cnt[t.tier]||0)+1; });
   var keys=Object.keys(cnt); if(!keys.length) return;
   keys.sort(function(a,b){return cnt[b]-cnt[a];});
   applyConfig(keys[0]);
   var sub=document.querySelector(".brand-sub");
-  if(sub) sub.textContent="GGPoker \u00b7 Hand History + Tournament Results"+(keys.length>1?" \u00b7 several buy-in tiers in data, showing the main one":"");
+  if(sub) sub.textContent="GGPoker \u00b7 Hand History + Tournament Results"+(keys.length>1?" \u00b7 кілька бай-інів у даних: "+keys.map(tierLabel).join(" / ")+" \u2014 вибирайте у фільтрі":"");
 }
 
 // ============================================================
@@ -581,8 +609,8 @@ function autoDetectConfig(text){
   var m=text.match(/Mystery Battle Royale \$([\.\d]+)/i);
   if(!m) return;
   var buyin=parseFloat(m[1]);
-  var key=buyin<=0.30?"0.25":"1.00";
-  if(key===ACTIVE_CONFIG) return;
+  var key=tierKey(buyin);
+  if(key===ACTIVE_CONFIG||TIERSEL!=="all") return;
   applyConfig(key);
   var sel=document.getElementById("buyin-sel");
   if(sel) sel.value=key;
@@ -1129,9 +1157,9 @@ function parseRT(text,fname) {
     if(fbR){t.prize=$d(fbR[1]); t.itm=t.place<=3&&t.prize>0;}
   }
   // Determine config by buyin from file
-  var tCfg=null;
-  for(var ck in CONFIGS){var cc=CONFIGS[ck];if(Math.abs(cc.buyin-t.buyin)<0.01){tCfg=cc;t.tier=ck;break;}}
-  if(!tCfg){tCfg=cfg();t.tier=ACTIVE_CONFIG;}
+  var cost0=t.buyin+t.rake+t.bountyPool;
+  t.tier=cost0>0?tierKey(cost0):ACTIVE_CONFIG;
+  var tCfg=ensureCfg(t.tier);
   t.fixedPrize=tCfg.fixedPrizes[t.place]||0;
   t.bountyEarned=Math.max(0,parseFloat((t.prize-t.fixedPrize).toFixed(2)));
   t.madeFT=t.place>0&&t.place<=9;
@@ -1142,6 +1170,48 @@ function mergeHH() {
   if(!HHraw.length) return;
   var blob=new Blob([HHraw.join("\n\n")],{type:"text/plain;charset=utf-8"});
   var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="merged_mbr_hh.txt"; a.click();
+}
+
+// ============================================================
+// SECTION: BUY-IN FILTER
+// ============================================================
+function buildTierBar(){
+  var ks=tierList(), a=$e("tier-bar-res"), b=$e("tier-bar-hh");
+  if(TIERSEL!=="all"&&ks.indexOf(TIERSEL)<0) TIERSEL="all";
+  var cr={}, ch2={}; allRT.forEach(function(t){cr[t.tier]=(cr[t.tier]||0)+1;}); HH.forEach(function(h){var k=hTier(h); ch2[k]=(ch2[k]||0)+1;});
+  function html(cnt,unit){
+    var o="<span style=\"font-size:12px;font-weight:600;color:var(--muted);margin-right:6px\">&#128181; Бай-ін</span>";
+    o+="<div class=\"mchk "+(TIERSEL==="all"?"on":"")+"\" onclick=\"setTier('all')\">Усі</div> ";
+    ks.forEach(function(k){ o+="<div class=\"mchk "+(TIERSEL===k?"on":"")+"\" onclick=\"setTier('"+k+"')\" style=\"margin-left:4px\">"+tierLabel(k)+" <span style=\"font-size:11px;opacity:.7\">("+(cnt[k]||0)+unit+")</span></div>"; });
+    if(ks.length<2) o+=" <span style=\"font-size:11px;color:var(--faint);margin-left:6px\">у даних один бай-ін; з&#39;явиться другий — можна буде дивитись окремо</span>";
+    return o;
+  }
+  if(a) a.innerHTML=html(cr,""); if(b) b.innerHTML=html(ch2,"");
+}
+function setTier(k){
+  TIERSEL=k; syncTier(); buildTierBar();
+  if(allRT.length) refreshResStats();
+  if(HH.length){ refreshHHStats(); }
+  if($e("M-tr")&&$e("M-tr").style.display!=="none"){ trPeriodNote(); trTab(TR.cur,trTabBtn(TR.cur)); }
+}
+function renderTierTable(){
+  var el=$e("res-tiers"); if(!el) return;
+  var ks=tierList().filter(function(k){return allRT.some(function(t){return t.tier===k;});});
+  if(ks.length<2){ el.innerHTML=""; return; }
+  var rows="";
+  ks.forEach(function(k){
+    var R=allRT.filter(function(t){return t.tier===k&&activeMonths[getMonthKey(t.date)]!==false;});
+    if(!R.length) return;
+    var inv=R.reduce(function(x,t){return x+t.buyin+t.rake+t.bountyPool;},0), pr=R.reduce(function(x,t){return x+t.prize;},0), net=pr-inv;
+    var itm=R.filter(function(t){return t.itm;}).length, ft=R.filter(function(t){return t.madeFT;}).length;
+    var hn=HH.filter(function(h){return hTier(h)===k&&allHHMonths[getMonthKey(h.date)]!==false;}).length;
+    var roi=inv>0?Math.round(net/inv*100):0;
+    rows+="<tr style=\"cursor:pointer"+(TIERSEL===k?";background:var(--accent-s)":"")+"\" onclick=\"setTier('"+k+"')\"><td><b>"+tierLabel(k)+"</b></td><td class=\"r\">"+R.length+"</td><td class=\"r\">$"+inv.toFixed(2)+"</td>"+
+      "<td class=\"r "+(net>=0?"c-green":"c-red")+"\">"+(net>=0?"+":"")+net.toFixed(2)+"$</td><td class=\"r "+(roi>=0?"c-green":"c-red")+"\">"+(roi>=0?"+":"")+roi+"%</td>"+
+      "<td class=\"r\">"+Math.round(itm/R.length*100)+"%</td><td class=\"r\">"+Math.round(ft/R.length*100)+"%</td><td class=\"r\">"+(hn?hn.toLocaleString("en-US"):"&mdash;")+"</td></tr>";
+  });
+  el.innerHTML="<div class=\"card\"><div class=\"card-hdr\">&#128181; По бай-іну <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">(за вибрані місяці; клік по рядку — фільтр)</span></div>"+
+    "<table class=\"btable\"><thead><tr><th>Бай-ін</th><th class=\"r\">Ігор</th><th class=\"r\">Вкладено</th><th class=\"r\">Net</th><th class=\"r\">ROI</th><th class=\"r\">ITM</th><th class=\"r\">FT</th><th class=\"r\">Рук</th></tr></thead><tbody>"+rows+"</tbody></table></div>";
 }
 
 // ============================================================
@@ -1163,7 +1233,7 @@ function buildHHMonthFilter() {
 function toggleHHMonth(k) { allHHMonths[k]=!allHHMonths[k]; var el=$e("hhm-"+k); if(el){if(allHHMonths[k])el.classList.add("on");else el.classList.remove("on");} updateHHFilterCount(); refreshHHStats(); }
 function selectAllHHMonths(v) { for(var k in allHHMonths) allHHMonths[k]=v; buildHHMonthFilter(); refreshHHStats(); }
 function updateHHFilterCount() { var on=Object.values(allHHMonths).filter(function(v){return v;}).length; $e("hh-filter-cnt").textContent="("+on+"/"+Object.keys(allHHMonths).length+")"; }
-function filteredHH() { return HH.filter(function(h){return allHHMonths[getMonthKey(h.date)]!==false;}); }
+function filteredHH() { return HH.filter(function(h){return allHHMonths[getMonthKey(h.date)]!==false&&(TIERSEL==="all"||hTier(h)===TIERSEL);}); }
 
 // ============================================================
 // SECTION: MONTH FILTER — RESULTS
@@ -1184,7 +1254,7 @@ function buildMonthFilter(tournaments) {
 function toggleMonth(k) { activeMonths[k]=!activeMonths[k]; var el=$e("resm-"+k); if(el){if(activeMonths[k])el.classList.add("on");else el.classList.remove("on");} updateFilterCount(); refreshResStats(); }
 function selectAllMonths(v) { for(var k in activeMonths) activeMonths[k]=v; buildMonthFilter(allRT); refreshResStats(); }
 function updateFilterCount() { var on=Object.values(activeMonths).filter(function(v){return v;}).length; $e("res-filter-cnt").textContent="("+on+"/"+Object.keys(activeMonths).length+")"; }
-function filteredRT() { return allRT.filter(function(t){return activeMonths[getMonthKey(t.date)]!==false;}); }
+function filteredRT() { return allRT.filter(function(t){return activeMonths[getMonthKey(t.date)]!==false&&(TIERSEL==="all"||t.tier===TIERSEL);}); }
 
 // ============================================================
 // SECTION: STATS CALC — HH
@@ -2140,7 +2210,7 @@ function openTournament(id){
 // ============================================================
 // SECTION: RENDER — HH STATS
 // ============================================================
-function doHH() { if(!HH.length) return; if(!hhAppend) allHHMonths={}; hhAppend=false; buildHHMonthFilter(); $e("HH-up").style.display="none"; $e("HH-res").style.display="block"; refreshHHStats(); }
+function doHH() { if(!HH.length) return; if(!hhAppend) allHHMonths={}; hhAppend=false; buildTierBar(); buildHHMonthFilter(); $e("HH-up").style.display="none"; $e("HH-res").style.display="block"; refreshHHStats(); }
 
 function refreshHHStats() {
   var hands=filteredHH();
@@ -2291,7 +2361,7 @@ function hhAskCustom() { var q=$e("hh-q").value.trim(); if(q){hhAsk(q); $e("hh-q
 // ============================================================
 // SECTION: RENDER — RESULTS STATS
 // ============================================================
-function doRes() { if(!allRT.length) return; syncTier(); buildMonthFilter(allRT); $e("R-up").style.display="none"; $e("R-res").style.display="block"; refreshResStats(); }
+function doRes() { if(!allRT.length) return; syncTier(); buildTierBar(); buildMonthFilter(allRT); $e("R-up").style.display="none"; $e("R-res").style.display="block"; refreshResStats(); }
 
 // ============================================================
 // SECTION: BOUNTY CALC
@@ -2325,6 +2395,7 @@ function findBountyCombos(cents,k) {
 
 function refreshResStats() { refreshResStatsCore(); var cp=$e("rT-chart"); if(cp&&cp.style.display!=="none") renderChart(); }
 function refreshResStatsCore() {
+  renderTierTable();
   var RT=filteredRT();
   if(!RT.length){$e("res-rtitle").textContent="No data"; $e("res-sg").innerHTML=""; $e("res-ov-c").innerHTML=""; return;}
   var total=RT.length, itm=RT.filter(function(t){return t.itm;}).length, madeFT=RT.filter(function(t){return t.madeFT;}).length;
@@ -2335,7 +2406,7 @@ function refreshResStatsCore() {
   var profit=prize-invested, roi=invested>0?Math.round(profit/invested*100):0;
   var itmP=Math.round(itm/total*100), ftP=Math.round(madeFT/total*100);
   var ftConv=madeFT>0?Math.round(itm/madeFT*100):0;
-  $e("res-rtitle").textContent=cfg().label+" - Tournament Stats";
+  $e("res-rtitle").textContent=(TIERSEL==="all"&&tierList().length>1?"Усі бай-іни":cfg().label)+" - Tournament Stats";
   $e("res-rsub").textContent=total+" tournaments";
   updateFilterCount();
   $e("res-sg").innerHTML=
@@ -2636,7 +2707,7 @@ function trPeriodNote(){
   var all={}, on={}; HH.forEach(function(h){ var k=getMonthKey(h.date); all[k]=1; if(allHHMonths[k]!==false) on[k]=1; });
   var ks=Object.keys(on).sort(), n=filteredHH().length;
   var lab=!ks.length?"нічого не вибрано":ks.length<=3?ks.map(monthLabel).join(", "):monthLabel(ks[0])+" – "+monthLabel(ks[ks.length-1])+" ("+ks.length+" міс.)";
-  el.innerHTML="Період: <b style=\"color:var(--text-2)\">"+lab+"</b> &middot; "+n.toLocaleString("en-US")+" рук"+(ks.length<Object.keys(all).length?" (вибрано з "+Object.keys(all).length+" міс.)":"")+" &middot; <a href=\"#\" onclick=\"switchMain('hh',document.querySelectorAll('.ntab')[0]);return false\" style=\"color:var(--accent);font-weight:600;text-decoration:none\">змінити у Hand History</a>";
+  el.innerHTML=(TIERSEL!=="all"?"Бай-ін: <b style=\"color:var(--text-2)\">"+tierLabel(TIERSEL)+"</b> &middot; ":"")+"Період: <b style=\"color:var(--text-2)\">"+lab+"</b> &middot; "+n.toLocaleString("en-US")+" рук"+(ks.length<Object.keys(all).length?" (вибрано з "+Object.keys(all).length+" міс.)":"")+" &middot; <a href=\"#\" onclick=\"switchMain('hh',document.querySelectorAll('.ntab')[0]);return false\" style=\"color:var(--accent);font-weight:600;text-decoration:none\">змінити у Hand History</a>";
 }
 function resTab(n,b) {
   document.querySelectorAll("#res-stabs .st").forEach(function(t){t.classList.remove("on");});
@@ -2903,5 +2974,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.23</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.24</div>
 </body></html>
