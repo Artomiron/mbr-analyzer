@@ -487,9 +487,9 @@ var CONFIGS = {
     tiers: [6,13,18,25,37,50,250,2500,25000,500000]
   }
 };
-// $3: official Mystery Jackpot Bounty table (frequency per 100M). Buy-in split and 1-3 place prizes are still scaled from $1 until a real $3 file confirms them.
+// $3: official Mystery Jackpot Bounty table (frequency per 100M); buy-in 1.5+0.24+1.26 and fixed prizes 12/9/6 confirmed by real files (Dec 2026).
 CONFIGS["3.00"]={
-  label:"MBR $3", approx:"fixed",
+  label:"MBR $3",
   buyin:1.5, rake:0.24, bountyPool:1.26,
   fixedPrizes:{1:12.00, 2:9.00, 3:6.00},
   avgBountyEV:2.835,
@@ -3083,5 +3083,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.30</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.31</div>
 </body></html>
