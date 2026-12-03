@@ -1844,13 +1844,23 @@ async function runAllin(){
   $e("ai-prog").textContent="";
   renderAllin(out);
 }
-function renderAllin(rs){
+var AIALL=[], AIM="all";
+function aiSetMonth(k){ AIM=k; renderAllin(AIALL); }
+function renderAllin(rsAll){
   var el=$e("ai-res");
+  AIALL=rsAll;
+  var mcnt={}; rsAll.forEach(function(r){ var k=getMonthKey(r.date); mcnt[k]=(mcnt[k]||0)+1; });
+  var mks=Object.keys(mcnt).filter(function(k){return k!=="unknown";}).sort();
+  if(AIM!=="all"&&!mcnt[AIM]) AIM="all";
+  var rs=AIM==="all"?rsAll:rsAll.filter(function(r){return getMonthKey(r.date)===AIM;});
+  var mbar=mks.length>1?"<div class=\"month-grid\" style=\"margin-bottom:.9rem\"><span style=\"font-size:12px;font-weight:600;color:var(--muted);align-self:center;margin-right:4px\">&#128197; Місяць</span>"+
+    "<div class=\"mchk "+(AIM==="all"?"on":"")+"\" onclick=\"aiSetMonth('all')\">Усі <span style=\"font-size:11px;opacity:.7\">("+rsAll.length+")</span></div>"+
+    mks.map(function(k){ return "<div class=\"mchk "+(AIM===k?"on":"")+"\" onclick=\"aiSetMonth('"+k+"')\">"+monthLabel(k)+" <span style=\"font-size:11px;opacity:.7\">("+mcnt[k]+")</span></div>"; }).join("")+"</div>":"";
   if(!rs.length){ el.innerHTML="<div class=\"alert a-info\">Не знайдено олл-ін шоудаунів (hero + один суперник з відкритими картами) у вибраних місяцях.</div>"; return; }
   var all=aiAgg(rs), rush=aiAgg(rs.filter(function(r){return r.stage==="rush";})), fin=aiAgg(rs.filter(function(r){return r.stage==="final";})),
       pre=aiAgg(rs.filter(function(r){return r.street===0;})), post=aiAgg(rs.filter(function(r){return r.street>0;}));
   var lk=function(v){ return "<span class=\""+(v>=0?"c-green":"c-red")+"\">"+(v>=0?"+":"")+v.toFixed(1)+"bb</span>"; };
-  var html="<div class=\"sgrid\" style=\"margin-bottom:1rem\">"+
+  var html=mbar+"<div class=\"sgrid\" style=\"margin-bottom:1rem\">"+
     "<div class=\"sc\"><div class=\"sc-l\">Олл-ін шоудаунів</div><div class=\"sc-v c-blue\">"+all.n+"</div></div>"+
     "<div class=\"sc\"><div class=\"sc-l\">Очікуваний виграш</div><div class=\"sc-v\">"+Math.round(all.eq*100)+"%</div><div class=\"sc-s\">за еквіті</div></div>"+
     "<div class=\"sc\"><div class=\"sc-l\">Фактичний</div><div class=\"sc-v\">"+Math.round(all.sh*100)+"%</div><div class=\"sc-s\">частка банку</div></div>"+
@@ -1858,7 +1868,7 @@ function renderAllin(rs){
   function row(name,a){ return a.n?"<tr><td>"+name+"</td><td>"+a.n+"</td><td>"+Math.round(a.eq*100)+"%</td><td>"+Math.round(a.sh*100)+"%</td><td>"+lk(a.luck)+"</td></tr>":""; }
   html+="<div style=\"overflow-x:auto\"><table class=\"btable\" style=\"min-width:420px;margin-bottom:1rem\"><thead><tr><th>Сегмент</th><th>Олл-інів</th><th>Очікув.</th><th>Факт</th><th>Luck</th></tr></thead><tbody>"+
     row("Усі",all)+row("Rush",rush)+row("Фінал",fin)+row("Префлоп",pre)+row("Постфлоп",post)+
-    row("Банк &lt; 15bb",aiAgg(rs.filter(function(r){return r.P/r.bb<15;})))+row("Банк 15&ndash;40bb",aiAgg(rs.filter(function(r){var q=r.P/r.bb; return q>=15&&q<40;})))+row("Банк &ge; 40bb",aiAgg(rs.filter(function(r){return r.P/r.bb>=40;})))+"</tbody></table></div>";
+    row("Банк &lt; 15bb",aiAgg(rs.filter(function(r){return r.P/r.bb<15;})))+row("Банк 15&ndash;40bb",aiAgg(rs.filter(function(r){var q=r.P/r.bb; return q>=15&&q<40;})))+row("Банк &ge; 40bb",aiAgg(rs.filter(function(r){return r.P/r.bb>=40;})))+(mks.length>1?"<tr><td colspan=\"5\" style=\"padding-top:.7rem;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)\">По місяцях (усі олл-іни)</td></tr>"+mks.map(function(k){return row(monthLabel(k),aiAgg(rsAll.filter(function(r){return getMonthKey(r.date)===k;})));}).join(""):"")+"</tbody></table></div>";
   html+="<div class=\"sec-l\">Факт vs очікування (кумулятивно)</div>"+
     "<div style=\"display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem\"><span style=\"font-size:12px;color:var(--muted)\">Одиниці:</span>"+
     "<div class=\"mchk\" id=\"ai-u-bb\" onclick=\"aiSetUnit('bb')\">блайнди (bb)</div><div class=\"mchk\" id=\"ai-u-chips\" onclick=\"aiSetUnit('chips')\">фішки</div></div>"+
@@ -3073,5 +3083,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.29</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.30</div>
 </body></html>
