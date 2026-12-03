@@ -1808,7 +1808,7 @@ function aiAgg(arr){ var n=arr.length, eq=0, sh=0, lk=0; arr.forEach(function(r)
 function aiRowHtml(r,showTour){
   var res=r.share>=0.99?"won":(r.share<=0.01?"lost":"split");
   return "<div class=\"hi\" onclick=\"openHand('"+r.id+"')\"><div><div class=\"hi-name\">["+r.hc+"] vs ["+r.vc+"] <span class=\""+r.stage+"\">"+r.stage.toUpperCase()+"</span></div>"+
-    "<div class=\"hi-meta\">"+(r.street===0?"preflop":r.street===3?"flop":"turn")+" all-in &middot; board "+r.board+" &middot; equity "+Math.round(r.eq*100)+"% &middot; "+res+(showTour?" &middot; #"+r.tid:"")+"</div></div>"+
+    "<div class=\"hi-meta\">"+(r.street===0?"preflop":r.street===3?"flop":"turn")+" all-in &middot; board "+r.board+" &middot; <b>equity "+Math.round(r.eq*100)+"%</b> &middot; "+res+(showTour?" &middot; #"+r.tid:"")+"</div></div>"+
     "<div style=\"font-size:13px;font-family:monospace;flex-shrink:0;font-weight:500;color:"+(r.luckBB>=0?"#059669":"#DC2626")+"\">"+(r.luckBB>=0?"+":"")+r.luckBB.toFixed(1)+"bb</div></div>";
 }
 var aiChart=null;
@@ -1839,10 +1839,11 @@ function renderAllin(rs){
     row("Усі",all)+row("Rush",rush)+row("Фінал",fin)+row("Префлоп",pre)+row("Постфлоп",post)+
     row("Банк &lt; 15bb",aiAgg(rs.filter(function(r){return r.P/r.bb<15;})))+row("Банк 15&ndash;40bb",aiAgg(rs.filter(function(r){var q=r.P/r.bb; return q>=15&&q<40;})))+row("Банк &ge; 40bb",aiAgg(rs.filter(function(r){return r.P/r.bb>=40;})))+"</tbody></table></div>";
   html+="<div style=\"position:relative;height:200px;margin-bottom:1rem\"><canvas id=\"ai-chart\"></canvas></div>";
-  var bad=rs.filter(function(r){return r.luckBB<0;}).sort(function(a,b){return a.luckBB-b.luckBB;}).slice(0,8);
-  var good=rs.filter(function(r){return r.luckBB>0;}).sort(function(a,b){return b.luckBB-a.luckBB;}).slice(0,8);
-  html+="<div class=\"two-col\"><div><div class=\"sec-l\" style=\"color:var(--bad)\">Найбільше не пощастило</div>"+(bad.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div>"+
-    "<div><div class=\"sec-l\" style=\"color:var(--ok)\">Найбільше пощастило</div>"+(good.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div></div>";
+  // unlucky = lost as the favourite (highest equity first); lucky = won as the underdog (lowest equity first); pot size only breaks ties
+  var bad=rs.filter(function(r){return r.share<0.5&&r.eq>0.5;}).sort(function(a,b){return (b.eq-a.eq)||(b.P/b.bb-a.P/a.bb);}).slice(0,8);
+  var good=rs.filter(function(r){return r.share>0.5&&r.eq<0.5;}).sort(function(a,b){return (a.eq-b.eq)||(b.P/b.bb-a.P/a.bb);}).slice(0,8);
+  html+="<div class=\"two-col\"><div><div class=\"sec-l\" style=\"color:var(--bad)\">Найбільше не пощастило <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">програв фаворитом</span></div>"+(bad.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div>"+
+    "<div><div class=\"sec-l\" style=\"color:var(--ok)\">Найбільше пощастило <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">виграв андердогом</span></div>"+(good.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div></div>";
   el.innerHTML=html;
   var sorted=rs.slice().sort(function(a,b){return a.date-b.date;}), run=0;
   var data=sorted.map(function(r){ run+=r.luckBB; return parseFloat(run.toFixed(1)); });
@@ -3004,5 +3005,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.27</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.28</div>
 </body></html>
