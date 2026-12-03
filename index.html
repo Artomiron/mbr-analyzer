@@ -1816,11 +1816,13 @@ function aiCompute1(h){
   var hc=hero.c.map(aiCard), vc=vil.c.map(aiCard), b0=fin.slice(0,hero.b).map(aiCard);
   var seed=parseInt((h.id.match(/\d+/)||["1"])[0],10)||1;
   var eq=aiEq(hc,vc,b0,seed), heroCol=col.Hero||0, heroInv=invByPlayer(raw).Hero||0;
-  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:heroCol/tot,inv:heroInv,
+  var stk={}, sre=/^Seat \d+: (\S+) \(([\d,]+) in chips\)/gm, sm; while((sm=sre.exec(raw))) stk[sm[1]]=ch(sm[2]);
+  var cov=(stk.Hero||0)>=(stk[vil.n]||0);
+  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:heroCol/tot,inv:heroInv,cov:cov,
     luckBB:h.bb>0?(heroCol-eq*tot)/h.bb:0,street:hero.b,hc:hero.c.join(" "),vc:vil.c.join(" "),board:fin.join(" ")};
 }
 function aiHandResult(h){
-  if(h._ai!==undefined&&(h._ai===null||h._ai.inv!==undefined)) return h._ai;
+  if(h._ai!==undefined&&(h._ai===null||h._ai.cov!==undefined)) return h._ai;
   var r=null; try{ r=aiCompute1(h); }catch(e){ r=null; }
   h._ai=r; return r;
 }
@@ -1844,7 +1846,33 @@ async function runAllin(){
   $e("ai-prog").textContent="";
   renderAllin(out);
 }
-var AIALL=[], AIM="all";
+var AIALL=[], AIM="all", AI_START=1000;  // MBR starting stack, chips
+// rough money value of all-in luck: fixed-prize part (chip-linear, shrunk 50-100% for payout convexity) + bounty part (final-table knockouts only)
+function aiMoneyHtml(rs){
+  var rtById={}; allRT.forEach(function(t){rtById[t.id]=t;});
+  var fixedL=0, bountyL=0;
+  rs.forEach(function(r){
+    var t=rtById[r.tid], c=t&&t.tier?ensureCfg(t.tier):cfg();
+    fixedL+=r.luckBB*r.bb/AI_START*c.buyin;
+    if(r.stage==="final"&&r.cov) bountyL+=(r.share-r.eq)*c.avgBountyEV;
+  });
+  var tids={}; filteredHH().forEach(function(h){tids[h.tid]=1;});
+  var T=allRT.filter(function(t){return tids[t.id]&&(AIM==="all"||getMonthKey(t.date)===AIM);});
+  if(!T.length) return "";
+  var net=T.reduce(function(x,t){return x+t.prize-(t.buyin+t.rake+t.bountyPool);},0);
+  var lo=fixedL*0.5+bountyL, hi=fixedL+bountyL, a=Math.min(lo,hi), b=Math.max(lo,hi);
+  var m=function(v){ return (v>=0?"+":"-")+"$"+Math.abs(v).toFixed(2); };
+  var rng=function(x,y){ return Math.abs(x-y)<0.5?m((x+y)/2):m(x)+" \u2026 "+m(y); };
+  var cls=function(v){ return v>=0?"c-green":"c-red"; };
+  return "<div class=\"sec-l\">&#128181; Скоригований результат <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">(приблизно)</span></div>"+
+    "<div class=\"sgrid\" style=\"margin-bottom:.6rem\">"+
+    "<div class=\"sc\"><div class=\"sc-l\">Факт, net</div><div class=\"sc-v "+cls(net)+"\">"+m(net)+"</div><div class=\"sc-s\">"+T.length+" турнірів</div></div>"+
+    "<div class=\"sc\"><div class=\"sc-l\">Luck у $</div><div class=\"sc-v "+cls((a+b)/2)+"\" style=\"font-size:18px\">"+rng(a,b)+"</div><div class=\"sc-s\">олл-іни з шоудауном</div></div>"+
+    "<div class=\"sc\"><div class=\"sc-l\">Без luck («мало б бути»)</div><div class=\"sc-v "+cls(net-(a+b)/2)+"\" style=\"font-size:18px\">"+rng(net-b,net-a)+"</div><div class=\"sc-s\">факт &minus; luck</div></div></div>"+
+    "<details style=\"font-size:12px;color:var(--muted);margin-bottom:1rem\"><summary style=\"cursor:pointer\">Як це рахується і наскільки йому вірити</summary>"+
+    "<p style=\"margin:.4rem 0\">Luck у фішках (факт &minus; очікування за еквіті) переводиться в $ за лінійною моделлю: 1000 фішок &asymp; фіксований внесок бай-іну ("+m(cfg().buyin).slice(1)+" для активного бай-іну). Виплати опуклі (місця 4&ndash;9 без фікса), тому нижня межа бере 50% від цього. До цього додається баунті: для кожного олл-іну на фінальному столі, де ви перекривали суперника, (факт &minus; еквіті) &times; середній баунті ("+("$"+cfg().avgBountyEV)+").</p>"+
+    "<p style=\"margin:.4rem 0\">Враховуються лише олл-іни з відкритими картами (hero + один суперник). Інші олл-іни, мультивей і різниця в ICM не враховані, тож це діапазон-орієнтир, а не точне число. На малій вибірці (десятки турнірів) дисперсія результату більша за будь-який luck.</p></details>";
+}
 function aiSetMonth(k){ AIM=k; renderAllin(AIALL); }
 function renderAllin(rsAll){
   var el=$e("ai-res");
@@ -1869,6 +1897,7 @@ function renderAllin(rsAll){
   html+="<div style=\"overflow-x:auto\"><table class=\"btable\" style=\"min-width:420px;margin-bottom:1rem\"><thead><tr><th>Сегмент</th><th>Олл-інів</th><th>Очікув.</th><th>Факт</th><th>Luck</th></tr></thead><tbody>"+
     row("Усі",all)+row("Rush",rush)+row("Фінал",fin)+row("Префлоп",pre)+row("Постфлоп",post)+
     row("Банк &lt; 15bb",aiAgg(rs.filter(function(r){return r.P/r.bb<15;})))+row("Банк 15&ndash;40bb",aiAgg(rs.filter(function(r){var q=r.P/r.bb; return q>=15&&q<40;})))+row("Банк &ge; 40bb",aiAgg(rs.filter(function(r){return r.P/r.bb>=40;})))+(mks.length>1?"<tr><td colspan=\"5\" style=\"padding-top:.7rem;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)\">По місяцях (усі олл-іни)</td></tr>"+mks.map(function(k){return row(monthLabel(k),aiAgg(rsAll.filter(function(r){return getMonthKey(r.date)===k;})));}).join(""):"")+"</tbody></table></div>";
+  html+=aiMoneyHtml(rs);
   html+="<div class=\"sec-l\">Факт vs очікування (кумулятивно)</div>"+
     "<div style=\"display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem\"><span style=\"font-size:12px;color:var(--muted)\">Одиниці:</span>"+
     "<div class=\"mchk\" id=\"ai-u-bb\" onclick=\"aiSetUnit('bb')\">блайнди (bb)</div><div class=\"mchk\" id=\"ai-u-chips\" onclick=\"aiSetUnit('chips')\">фішки</div></div>"+
@@ -3083,5 +3112,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.31</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.32</div>
 </body></html>
