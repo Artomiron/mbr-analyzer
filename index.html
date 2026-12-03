@@ -399,7 +399,7 @@ details[open]>summary::before{transform:rotate(90deg)}
       <div class="card">
         <div class="card-hdr">🎲 All-in EV (справжня еквіті з шоудаунів)</div>
         <div class="alert a-info" style="font-size:12px;margin-bottom:.875rem">Беруться роздачі, де hero і один суперник відкрили карти в олл-іні до завершення роздачі. Еквіті рахується точно (флоп і тьорн) або симуляцією 2500 розкладів (префлоп, результат стабільний). Luck = фактично отримано &minus; еквіті &times; банк, у bb. Мультивей і побічні банки пропускаються.</div>
-        <button class="btn btn-primary" onclick="runAllin()">▶ Порахувати вибрані місяці</button><span id="ai-prog" style="font-size:12px;color:var(--muted);margin-left:8px"></span>
+        <button class="btn btn-primary" onclick="runAllin()">↻ Перерахувати</button><span id="ai-prog" style="font-size:12px;color:var(--muted);margin-left:8px"></span>
         <div id="ai-res" style="margin-top:.875rem"></div>
       </div>
     </div>
@@ -1772,6 +1772,26 @@ function aiEq(hc,vc,board,seed){
   return n?tot/n:0.5;
 }
 // One hand: heads-up all-in where both players' cards were revealed before the runout finished.
+// chips each player put into the hand (antes, blinds, bets, calls, raises) minus uncalled bets returned
+function invByPlayer(raw){
+  var inv={}, cm={}, lines=raw.split("\n"), i, ln, m, p;
+  for(i=0;i<lines.length;i++){
+    ln=lines[i];
+    if(ln.indexOf("*** SUMMARY")===0) break;
+    if(/^\*\*\* (FLOP|TURN|RIVER|SHOWDOWN)/.test(ln)){ cm={}; continue; }
+    m=ln.match(/^Uncalled bet \(([\d,]+)\) returned to (\S+)/);
+    if(m){ inv[m[2]]=(inv[m[2]]||0)-ch(m[1]); continue; }
+    m=ln.match(/^(\S+): posts the ante ([\d,]+)/);
+    if(m){ inv[m[1]]=(inv[m[1]]||0)+ch(m[2]); continue; }
+    m=ln.match(/^(\S+): posts (?:small blind|big blind|small & big blinds) ([\d,]+)/);
+    if(m){ p=m[1]; cm[p]=(cm[p]||0)+ch(m[2]); inv[p]=(inv[p]||0)+ch(m[2]); continue; }
+    m=ln.match(/^(\S+): (?:calls|bets) ([\d,]+)/);
+    if(m){ p=m[1]; cm[p]=(cm[p]||0)+ch(m[2]); inv[p]=(inv[p]||0)+ch(m[2]); continue; }
+    m=ln.match(/^(\S+): raises [\d,]+ to ([\d,]+)/);
+    if(m){ p=m[1]; var add=ch(m[2])-(cm[p]||0); cm[p]=ch(m[2]); inv[p]=(inv[p]||0)+add; }
+  }
+  return inv;
+}
 function aiCompute1(h){
   var raw=h.raw; if(!raw||raw.indexOf(": shows [")<0) return null;
   var lines=raw.split("\n"), board=[], shows=[], inSD=false, i, ln, m;
@@ -1795,12 +1815,12 @@ function aiCompute1(h){
   if(!tot) return null;
   var hc=hero.c.map(aiCard), vc=vil.c.map(aiCard), b0=fin.slice(0,hero.b).map(aiCard);
   var seed=parseInt((h.id.match(/\d+/)||["1"])[0],10)||1;
-  var eq=aiEq(hc,vc,b0,seed), heroCol=col.Hero||0;
-  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:heroCol/tot,
+  var eq=aiEq(hc,vc,b0,seed), heroCol=col.Hero||0, heroInv=invByPlayer(raw).Hero||0;
+  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:heroCol/tot,inv:heroInv,
     luckBB:h.bb>0?(heroCol-eq*tot)/h.bb:0,street:hero.b,hc:hero.c.join(" "),vc:vil.c.join(" "),board:fin.join(" ")};
 }
 function aiHandResult(h){
-  if(h._ai!==undefined) return h._ai;
+  if(h._ai!==undefined&&(h._ai===null||h._ai.inv!==undefined)) return h._ai;
   var r=null; try{ r=aiCompute1(h); }catch(e){ r=null; }
   h._ai=r; return r;
 }
@@ -1813,6 +1833,7 @@ function aiRowHtml(r,showTour){
 }
 var aiChart=null;
 async function runAllin(){
+  AISIG=aiSig();
   var hands=filteredHH().filter(function(h){return h.raw&&h.raw.indexOf(": shows [")>-1;});
   var out=[], i, r;
   $e("ai-res").innerHTML="";
@@ -1838,21 +1859,67 @@ function renderAllin(rs){
   html+="<div style=\"overflow-x:auto\"><table class=\"btable\" style=\"min-width:420px;margin-bottom:1rem\"><thead><tr><th>Сегмент</th><th>Олл-інів</th><th>Очікув.</th><th>Факт</th><th>Luck</th></tr></thead><tbody>"+
     row("Усі",all)+row("Rush",rush)+row("Фінал",fin)+row("Префлоп",pre)+row("Постфлоп",post)+
     row("Банк &lt; 15bb",aiAgg(rs.filter(function(r){return r.P/r.bb<15;})))+row("Банк 15&ndash;40bb",aiAgg(rs.filter(function(r){var q=r.P/r.bb; return q>=15&&q<40;})))+row("Банк &ge; 40bb",aiAgg(rs.filter(function(r){return r.P/r.bb>=40;})))+"</tbody></table></div>";
-  html+="<div style=\"position:relative;height:200px;margin-bottom:1rem\"><canvas id=\"ai-chart\"></canvas></div>";
+  html+="<div class=\"sec-l\">Факт vs очікування (кумулятивно)</div>"+
+    "<div style=\"display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem\"><span style=\"font-size:12px;color:var(--muted)\">Одиниці:</span>"+
+    "<div class=\"mchk\" id=\"ai-u-bb\" onclick=\"aiSetUnit('bb')\">блайнди (bb)</div><div class=\"mchk\" id=\"ai-u-chips\" onclick=\"aiSetUnit('chips')\">фішки</div></div>"+
+    "<div id=\"ai-sum\" style=\"font-size:13px;margin-bottom:.6rem\"></div>"+
+    "<div style=\"position:relative;height:260px;margin-bottom:1rem\"><canvas id=\"ai-chart\"></canvas></div>"+
+    "<div class=\"sec-l\">Luck по місяцях</div><div style=\"position:relative;height:170px;margin-bottom:1rem\"><canvas id=\"ai-chart2\"></canvas></div>";
   // unlucky = lost as the favourite (highest equity first); lucky = won as the underdog (lowest equity first); pot size only breaks ties
   var bad=rs.filter(function(r){return r.share<0.5&&r.eq>0.5;}).sort(function(a,b){return (b.eq-a.eq)||(b.P/b.bb-a.P/a.bb);}).slice(0,8);
   var good=rs.filter(function(r){return r.share>0.5&&r.eq<0.5;}).sort(function(a,b){return (a.eq-b.eq)||(b.P/b.bb-a.P/a.bb);}).slice(0,8);
   html+="<div class=\"two-col\"><div><div class=\"sec-l\" style=\"color:var(--bad)\">Найбільше не пощастило <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">програв фаворитом</span></div>"+(bad.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div>"+
     "<div><div class=\"sec-l\" style=\"color:var(--ok)\">Найбільше пощастило <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">виграв андердогом</span></div>"+(good.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div></div>";
   el.innerHTML=html;
-  var sorted=rs.slice().sort(function(a,b){return a.date-b.date;}), run=0;
-  var data=sorted.map(function(r){ run+=r.luckBB; return parseFloat(run.toFixed(1)); });
+  AIRS=rs; drawAiCharts();
+}
+var AIV={unit:"bb"}, AIRS=[], aiChart2=null, AISIG="";
+function aiSig(){ return TIERSEL+"|"+Object.keys(allHHMonths).filter(function(k){return allHHMonths[k];}).sort().join(",")+"|"+HH.length; }
+function aiSetUnit(u){ AIV.unit=u; drawAiCharts(); }
+function aiFmtD(ms){ var d=new Date(ms); return ("0"+d.getDate()).slice(-2)+"."+("0"+(d.getMonth()+1)).slice(-2); }
+function drawAiCharts(){
+  var rs=AIRS.slice().sort(function(a,b){return a.date-b.date;}), bbU=AIV.unit==="bb";
+  var ub=$e("ai-u-bb"), uc=$e("ai-u-chips"); if(ub) ub.classList.toggle("on",bbU); if(uc) uc.classList.toggle("on",!bbU);
+  var f=function(v){ return (v>=0?"+":"")+v.toFixed(bbU?1:0)+(bbU?"bb":""); };
+  var act=[],ev=[],up=[],lo=[],a=0,e=0,v=0,months={};
+  rs.forEach(function(r){
+    var u=bbU?(r.bb>0?1/r.bb:0):1, inv=r.inv||0;
+    var x=(r.share*r.P-inv)*u, y=(r.eq*r.P-inv)*u;
+    a+=x; e+=y; v+=Math.pow(r.P*u,2)*r.eq*(1-r.eq);
+    var sd=Math.sqrt(v);
+    act.push(+a.toFixed(2)); ev.push(+e.toFixed(2)); up.push(+(e+sd).toFixed(2)); lo.push(+(e-sd).toFixed(2));
+    var mk=getMonthKey(r.date), m=months[mk]||(months[mk]={n:0,l:0,a:0,e:0}); m.n++; m.a+=x; m.e+=y; m.l+=x-y;
+  });
+  var luck=a-e, sd=Math.sqrt(v), z=sd>0?luck/sd:0;
+  var verdict=Math.abs(z)<1?"у межах норми (дисперсія)":z>=1?(z>=2?"суттєвий перебір: щастить":"перебір: щастить"):(z<=-2?"суттєвий недобір: не щастить":"недобір: не щастить");
+  var sum=$e("ai-sum");
+  if(sum) sum.innerHTML="Факт: <b>"+f(a)+"</b> &middot; Очікування (EV): <b>"+f(e)+"</b> &middot; Luck: <b class=\""+(luck>=0?"c-green":"c-red")+"\">"+f(luck)+"</b> <span style=\"color:var(--muted)\">(&plusmn;"+(bbU?sd.toFixed(1)+"bb":Math.round(sd))+" 1&sigma;)</span> &middot; <b>"+verdict+"</b> &middot; <span style=\"color:var(--muted)\">"+rs.length+" олл-інів</span>";
+  var cv=$e("ai-chart"); if(!cv) return;
   aiChart=destroyChart(aiChart);
-  aiChart=new Chart($e("ai-chart").getContext("2d"),{type:"line",
-    data:{labels:data.map(function(_,i){return i+1;}),datasets:[{label:"Cumulative luck (bb)",data:data,borderColor:"#D97706",backgroundColor:"rgba(217,119,6,0.10)",fill:true,borderWidth:2,pointRadius:data.length>150?0:2,tension:0.25}]},
-    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{title:function(it){return "All-in #"+it[0].label;},label:function(it){return (it.raw>=0?"+":"")+it.raw+"bb luck";}}}},
-      scales:{x:{title:{display:true,text:"All-in showdown #",font:{size:11},color:CHC("--faint")},ticks:{maxTicksLimit:10,font:{size:10},color:CHC("--faint")},grid:{display:false}},
-              y:{title:{display:true,text:"Cumulative luck (bb)",font:{size:11},color:CHC("--faint")},ticks:{font:{size:10},color:CHC("--faint")},grid:{color:CHC("--grid")}}}}});
+  aiChart=new Chart(cv.getContext("2d"),{type:"line",
+    data:{labels:rs.map(function(_,i){return i+1;}),datasets:[
+      {label:"+1σ",data:up,borderWidth:0,pointRadius:0,fill:false},
+      {label:"Зона ±1σ навколо EV (норма)",data:lo,borderWidth:0,pointRadius:0,fill:"-1",backgroundColor:"rgba(217,119,6,0.13)"},
+      {label:"Очікування (EV)",data:ev,borderColor:"#D97706",borderDash:[6,4],borderWidth:2,pointRadius:0,fill:false,tension:0.15},
+      {label:"Факт",data:act,borderColor:"#4F46E5",borderWidth:2.2,pointRadius:rs.length>150?0:2,pointHoverRadius:5,fill:false,tension:0.15}]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
+      plugins:{legend:{labels:{filter:function(it){return it.datasetIndex!==0;},boxWidth:22,font:{size:11}}},
+        tooltip:{filter:function(it){return it.datasetIndex>=2;},callbacks:{
+          title:function(it){var r=rs[it[0].dataIndex]; return "All-in #"+(it[0].dataIndex+1)+(r?" · "+aiFmtD(r.date):"");},
+          label:function(it){return it.dataset.label+": "+f(it.raw);}}}},
+      scales:{x:{title:{display:true,text:"Олл-іни у хронологічному порядку",font:{size:11},color:CHC("--faint")},
+                 ticks:{maxTicksLimit:10,autoSkip:true,font:{size:10},color:CHC("--faint"),callback:function(val){var r=rs[val]; return r?aiFmtD(r.date):"";}},grid:{display:false}},
+              y:{title:{display:true,text:"Накопичений виграш ("+(bbU?"bb":"фішки")+", нетто)",font:{size:11},color:CHC("--faint")},ticks:{font:{size:10},color:CHC("--faint")},grid:{color:CHC("--grid")}}}}});
+  var mkeys=Object.keys(months).filter(function(k){return k!=="unknown";}).sort(), c2=$e("ai-chart2"); if(!c2) return;
+  aiChart2=destroyChart(aiChart2);
+  aiChart2=new Chart(c2.getContext("2d"),{type:"bar",
+    data:{labels:mkeys.map(monthLabel),datasets:[{label:"Luck",data:mkeys.map(function(k){return +months[k].l.toFixed(bbU?1:0);}),
+      backgroundColor:mkeys.map(function(k){return months[k].l>=0?"rgba(5,150,105,0.75)":"rgba(220,38,38,0.75)";}),borderRadius:3}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{
+        label:function(it){return "Luck: "+f(it.raw);},
+        afterLabel:function(it){var m=months[mkeys[it.dataIndex]]; return m.n+" олл-інів · факт "+f(m.a)+" · EV "+f(m.e);}}}},
+      scales:{x:{ticks:{font:{size:10},color:CHC("--faint")},grid:{display:false}},
+              y:{ticks:{font:{size:10},color:CHC("--faint")},grid:{color:CHC("--grid")},afterDataLimits:barLim}}}});
 }
 
 // open a hand's detail from anywhere: now opens the visual replayer (the old text view stays one click away)
@@ -2728,6 +2795,7 @@ function trTab(n,b){
   if(b) b.classList.add("on");
   var el=$e("hhT-"+n); if(el) el.style.display="block";
   if(n==="ranges") renderRangesTab();
+  if(n==="allin"&&HH.length&&AISIG!==aiSig()) runAllin();
   if(n==="ai") renderAuditTab();
 }
 function trPeriodNote(){
@@ -3005,5 +3073,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.28</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.29</div>
 </body></html>
