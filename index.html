@@ -1817,12 +1817,13 @@ function aiCompute1(h){
   var seed=parseInt((h.id.match(/\d+/)||["1"])[0],10)||1;
   var eq=aiEq(hc,vc,b0,seed), heroCol=col.Hero||0, heroInv=invByPlayer(raw).Hero||0;
   var stk={}, sre=/^Seat \d+: (\S+) \(([\d,]+) in chips\)/gm, sm; while((sm=sre.exec(raw))) stk[sm[1]]=ch(sm[2]);
-  var cov=(stk.Hero||0)>=(stk[vil.n]||0);
-  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:heroCol/tot,inv:heroInv,cov:cov,
+  var cov=(stk.Hero||0)>=(stk[vil.n]||0), pl=null;
+  if(h.stage==="final"){ var invs=invByPlayer(raw); pl=[]; for(var nm in stk) pl.push({n:nm==="Hero"?0:nm===vil.n?1:2,s:stk[nm],i:invs[nm]||0,c:col[nm]||0}); }
+  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:heroCol/tot,inv:heroInv,cov:cov,pl:pl,
     luckBB:h.bb>0?(heroCol-eq*tot)/h.bb:0,street:hero.b,hc:hero.c.join(" "),vc:vil.c.join(" "),board:fin.join(" ")};
 }
 function aiHandResult(h){
-  if(h._ai!==undefined&&(h._ai===null||h._ai.cov!==undefined)) return h._ai;
+  if(h._ai!==undefined&&(h._ai===null||(h._ai.cov!==undefined&&h._ai.pl!==undefined))) return h._ai;
   var r=null; try{ r=aiCompute1(h); }catch(e){ r=null; }
   h._ai=r; return r;
 }
@@ -1847,31 +1848,87 @@ async function runAllin(){
   renderAllin(out);
 }
 var AIALL=[], AIM="all", AI_START=1000;  // MBR starting stack, chips
-// rough money value of all-in luck: fixed-prize part (chip-linear, shrunk 50-100% for payout convexity) + bounty part (final-table knockouts only)
+// ---- money value of all-in luck, by tournament stage ----
+// Malmuth-Harville ICM; stacks[0] is hero; pay = fixed prizes of places 1..3 (places 4-9 pay no fixed prize)
+function icmEq(stacks,pay){
+  var n=stacks.length, eq=new Array(n).fill(0);
+  (function rec(rem,place,prob){
+    if(place>=pay.length||!rem.length) return;
+    var t=0; rem.forEach(function(i){t+=stacks[i];}); if(t<=0) return;
+    rem.forEach(function(i){ var q=prob*stacks[i]/t; eq[i]+=q*pay[place]; rec(rem.filter(function(j){return j!==i;}),place+1,q); });
+  })(stacks.map(function(_,i){return i;}),0,1);
+  return eq;
+}
+// hero's fixed-prize ICM value after a hand where hero collects hc and the villain vc
+function icmHeroVal(r,pay,hc,vc){
+  var st=[0], others=0;
+  r.pl.forEach(function(p){
+    var s=p.s-p.i+(p.n===0?hc:p.n===1?vc:p.c);
+    if(p.n===0) st[0]=s; else if(s>0){ st.push(s); others++; }
+  });
+  if(st[0]<=0) return pay[others]||0;          // hero busts: finishes right below everybody still alive
+  return icmEq(st,pay)[0];
+}
+function icmLuck(r,c){
+  var pay=[c.fixedPrizes[1],c.fixedPrizes[2],c.fixedPrizes[3]];
+  var va=icmHeroVal(r,pay,r.share*r.P,(1-r.share)*r.P), vw=icmHeroVal(r,pay,r.P,0), vl=icmHeroVal(r,pay,0,r.P);
+  return va-(r.eq*vw+(1-r.eq)*vl);
+}
+// value of a chip right at the start of the final table relative to the linear model (upper bound for rush chips)
+function rushHiFactor(c){
+  if(c._rushHi) return c._rushHi;
+  var pay=[c.fixedPrizes[1],c.fixedPrizes[2],c.fixedPrizes[3]];
+  function v(d){ var s=[2000+d], o=(18000-s[0])/8; for(var i=0;i<8;i++) s.push(o); return icmEq(s,pay)[0]; }
+  var slope=(v(500)-v(-500))/1000, lin=(pay[0]+pay[1]+pay[2])/18000;
+  c._rushHi=Math.min(1,slope/lin); return c._rushHi;
+}
+var AI_RUSH_LO=0.5;
 function aiMoneyHtml(rs){
   var rtById={}; allRT.forEach(function(t){rtById[t.id]=t;});
-  var fixedL=0, bountyL=0;
+  var S={rush:{n:0,eq:0,sh:0,v:0,lo:0,hi:0}, final:{n:0,eq:0,sh:0,v:0,fix:0,bo:0}};
   rs.forEach(function(r){
-    var t=rtById[r.tid], c=t&&t.tier?ensureCfg(t.tier):cfg();
-    fixedL+=r.luckBB*r.bb/AI_START*c.buyin;
-    if(r.stage==="final"&&r.cov) bountyL+=(r.share-r.eq)*c.avgBountyEV;
+    var t=rtById[r.tid], c=t&&t.tier?ensureCfg(t.tier):cfg(), x=r.stage==="final"?S.final:S.rush;
+    x.n++; x.eq+=r.eq; x.sh+=r.share; x.v+=r.eq*(1-r.eq);
+    if(r.stage==="final"){
+      if(r.pl) x.fix+=icmLuck(r,c);
+      if(r.cov) x.bo+=(r.share-r.eq)*c.avgBountyEV;
+    } else {
+      var lin=r.luckBB*r.bb/AI_START*c.buyin;
+      x.lo+=lin*AI_RUSH_LO; x.hi+=lin*rushHiFactor(c);
+    }
   });
   var tids={}; filteredHH().forEach(function(h){tids[h.tid]=1;});
   var T=allRT.filter(function(t){return tids[t.id]&&(AIM==="all"||getMonthKey(t.date)===AIM);});
   if(!T.length) return "";
   var net=T.reduce(function(x,t){return x+t.prize-(t.buyin+t.rake+t.bountyPool);},0);
-  var lo=fixedL*0.5+bountyL, hi=fixedL+bountyL, a=Math.min(lo,hi), b=Math.max(lo,hi);
+  var R=S.rush, F=S.final, finLuck=F.fix+F.bo;
+  var rlo=Math.min(R.lo,R.hi), rhi=Math.max(R.lo,R.hi);
+  var a=rlo+finLuck, b=rhi+finLuck;
   var m=function(v){ return (v>=0?"+":"-")+"$"+Math.abs(v).toFixed(2); };
-  var rng=function(x,y){ return Math.abs(x-y)<0.5?m((x+y)/2):m(x)+" \u2026 "+m(y); };
+  var rng=function(x,y){ return Math.abs(x-y)<0.5?m((x+y)/2):m(x)+" … "+m(y); };
   var cls=function(v){ return v>=0?"c-green":"c-red"; };
-  return "<div class=\"sec-l\">&#128181; Скоригований результат <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">(приблизно)</span></div>"+
+  function verdict(x){
+    if(!x.n) return "&mdash;";
+    var z=x.v>0?(x.sh-x.eq)/Math.sqrt(x.v):0;
+    var t=Math.abs(z)<1?"норма":z>=1?(z>=2?"суттєво щастить":"щастить"):(z<=-2?"суттєво не щастить":"не щастить");
+    return "<span class=\""+(Math.abs(z)<1?"":(z>0?"c-green":"c-red"))+"\">"+t+"</span> <span style=\"color:var(--faint);font-size:11px\">("+(z>=0?"+":"")+z.toFixed(1)+"&sigma;)</span>";
+  }
+  function row(name,x,lk){
+    return "<tr><td><b>"+name+"</b></td><td>"+x.n+"</td><td>"+(x.n?Math.round(x.eq/x.n*100):0)+"%</td><td>"+(x.n?Math.round(x.sh/x.n*100):0)+"%</td>"+
+      "<td>"+x.sh.toFixed(1)+" / "+x.eq.toFixed(1)+"</td><td>"+verdict(x)+"</td><td>"+lk+"</td></tr>";
+  }
+  var rushLk=R.n?rng(rlo,rhi):"&mdash;", finLk=F.n?m(finLuck)+" <span style=\"color:var(--faint);font-size:11px\">(фікс "+m(F.fix)+" · баунті "+m(F.bo)+")</span>":"&mdash;";
+  return "<div class=\"sec-l\">&#128181; Скоригований результат <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">(приблизно, по стадіях)</span></div>"+
     "<div class=\"sgrid\" style=\"margin-bottom:.6rem\">"+
     "<div class=\"sc\"><div class=\"sc-l\">Факт, net</div><div class=\"sc-v "+cls(net)+"\">"+m(net)+"</div><div class=\"sc-s\">"+T.length+" турнірів</div></div>"+
     "<div class=\"sc\"><div class=\"sc-l\">Luck у $</div><div class=\"sc-v "+cls((a+b)/2)+"\" style=\"font-size:18px\">"+rng(a,b)+"</div><div class=\"sc-s\">олл-іни з шоудауном</div></div>"+
     "<div class=\"sc\"><div class=\"sc-l\">Без luck («мало б бути»)</div><div class=\"sc-v "+cls(net-(a+b)/2)+"\" style=\"font-size:18px\">"+rng(net-b,net-a)+"</div><div class=\"sc-s\">факт &minus; luck</div></div></div>"+
-    "<details style=\"font-size:12px;color:var(--muted);margin-bottom:1rem\"><summary style=\"cursor:pointer\">Як це рахується і наскільки йому вірити</summary>"+
-    "<p style=\"margin:.4rem 0\">Luck у фішках (факт &minus; очікування за еквіті) переводиться в $ за лінійною моделлю: 1000 фішок &asymp; фіксований внесок бай-іну ("+m(cfg().buyin).slice(1)+" для активного бай-іну). Виплати опуклі (місця 4&ndash;9 без фікса), тому нижня межа бере 50% від цього. До цього додається баунті: для кожного олл-іну на фінальному столі, де ви перекривали суперника, (факт &minus; еквіті) &times; середній баунті ("+("$"+cfg().avgBountyEV)+").</p>"+
-    "<p style=\"margin:.4rem 0\">Враховуються лише олл-іни з відкритими картами (hero + один суперник). Інші олл-іни, мультивей і різниця в ICM не враховані, тож це діапазон-орієнтир, а не точне число. На малій вибірці (десятки турнірів) дисперсія результату більша за будь-який luck.</p></details>";
+    "<div style=\"overflow-x:auto\"><table class=\"btable\" style=\"min-width:560px;margin-bottom:.6rem\"><thead><tr><th>Стадія</th><th>Олл-інів</th><th>Еквіті</th><th>Факт</th><th>Перемог (факт / очік.)</th><th>Вердикт</th><th>Luck у $</th></tr></thead><tbody>"+
+    row("Rush",R,rushLk)+row("Фінальний стіл",F,finLk)+"</tbody></table></div>"+
+    "<details style=\"font-size:12px;color:var(--muted);margin-bottom:1rem\"><summary style=\"cursor:pointer\">Як це рахується і що з цього випливає</summary>"+
+    "<p style=\"margin:.4rem 0\"><b>Фінальний стіл</b>: для кожного олл-іну рахується ICM за реальними стеками всіх гравців за столом і фіксованими призами 1&ndash;3 місця. Luck = ICM-вартість фактичного результату &minus; середньозважена вартість обох можливих результатів за еквіті. До цього додається баунті: якщо ви перекривали суперника, (факт &minus; еквіті) &times; середній баунті. Баунті дається лише на ФС.</p>"+
+    "<p style=\"margin:.4rem 0\"><b>Rush</b>: фішки переходять у ФС, але мають цінність, лише якщо дійти до нього. Тому luck у фішках переводиться в $ лінійно (1000 фішок &asymp; фіксований внесок бай-іну) з коефіцієнтом від "+AI_RUSH_LO.toFixed(1)+" до "+Math.round(rushHiFactor(cfg())*100)/100+" (верхня межа &mdash; ICM-вартість фішки на старті ФС).</p>"+
+    "<p style=\"margin:.4rem 0\"><b>«Вердикт»</b> порівнює фактичну кількість перемог з очікуваною за еквіті (σ = відхилення від очікування). Норма (|σ| &lt; 1) означає, що результат у шоудаунах пояснюється випадковістю, а не везінням чи невезінням. Це тест на luck, а не на якість гри: чи правильні ваші олл-іни й коли ви їх робите, показує вкладка «Аудит». Мультивей та олл-іни без відкритих карт не враховані; на малій вибірці дисперсія більша за будь-який luck.</p></details>";
 }
 function aiSetMonth(k){ AIM=k; renderAllin(AIALL); }
 function renderAllin(rsAll){
@@ -3112,5 +3169,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.32</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.33</div>
 </body></html>
