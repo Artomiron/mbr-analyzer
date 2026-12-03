@@ -2826,7 +2826,7 @@ function renderChartProfit() {
     }]},
     options:{responsive:true,maintainAspectRatio:false,
       plugins:{legend:{display:false},tooltip:{callbacks:{
-        label:function(it){return (it.raw>=0?"+":"")+"$"+it.raw.toFixed(2);},
+        label:function(it){return (it.raw<0?"-":"+")+"$"+Math.abs(it.raw).toFixed(2);},
         afterLabel:function(it){var m=months[keys[it.dataIndex]]; return "won $"+m.prize.toFixed(2)+" · invested $"+m.inv.toFixed(2)+" · "+m.n+" tournaments";}
       }}},
       scales:{
@@ -2834,13 +2834,15 @@ function renderChartProfit() {
         y:{title:{display:true,text:"Profit ($)",font:{size:11},color:CHC("--faint")},
           ticks:{font:{size:10},color:CHC("--faint"),callback:function(v){return (v<0?"-":"")+"$"+Math.abs(v);}},
           grid:{color:CHC("--grid")},
-          afterDataLimits:function(sc){var mx=Math.max(Math.abs(sc.max),Math.abs(sc.min));sc.max=mx*1.15;sc.min=-mx*0.3;}
+          afterDataLimits:barLim
         }
       }
     }
   });
 }
 
+// y-range for bar charts that must show both profit and loss bars in full
+function barLim(sc){ var hi=Math.max(0,sc.max), lo=Math.min(0,sc.min), r=(hi-lo)||1; sc.max=hi+r*(hi>0?0.12:0.08); sc.min=lo-r*(lo<0?0.12:0.08); }
 function renderChartRoi() {
   var RTf=filteredRT();
   var canvas=document.getElementById("chart-roi-canvas");
@@ -2877,7 +2879,7 @@ function renderChartRoi() {
         y:{title:{display:true,text:"ROI (%)",font:{size:11},color:CHC("--faint")},
           ticks:{font:{size:10},color:CHC("--faint"),callback:function(v){return v+"%";}},
           grid:{color:CHC("--grid")},
-          afterDataLimits:function(s){var mx=Math.max(Math.abs(s.max),Math.abs(s.min));s.max=mx*1.15;s.min=-mx*0.3;}
+          afterDataLimits:barLim
         }
       }
     }
@@ -2994,5 +2996,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.25</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.26</div>
 </body></html>
