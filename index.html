@@ -487,6 +487,26 @@ var CONFIGS = {
     tiers: [6,13,18,25,37,50,250,2500,25000,500000]
   }
 };
+// $3: official Mystery Jackpot Bounty table (frequency per 100M). Buy-in split and 1-3 place prizes are still scaled from $1 until a real $3 file confirms them.
+CONFIGS["3.00"]={
+  label:"MBR $3", approx:"fixed",
+  buyin:1.5, rake:0.24, bountyPool:1.26,
+  fixedPrizes:{1:12.00, 2:9.00, 3:6.00},
+  avgBountyEV:2.835,
+  bountyDist:[
+    {val:0.75,  prob:29191040/1e8, label:"$0.75"},
+    {val:1.50,  prob:32904480/1e8, label:"$1.50"},
+    {val:2.25,  prob:23000000/1e8, label:"$2.25"},
+    {val:3,     prob:4000000/1e8,  label:"$3"},
+    {val:4.50,  prob:3800000/1e8,  label:"$4.50"},
+    {val:6,     prob:3600000/1e8,  label:"$6"},
+    {val:30,    prob:3500000/1e8,  label:"$30"},
+    {val:300,   prob:4000/1e8,     label:"$300"},
+    {val:3000,  prob:400/1e8,      label:"$3,000"},
+    {val:30000, prob:80/1e8,       label:"$30,000"}
+  ],
+  tiers:[75,150,225,300,450,600,3000,30000,300000,3000000]
+};
 var ACTIVE_CONFIG = "1.00";
 function cfg(){return CONFIGS[ACTIVE_CONFIG];}
 var FIXED_PRIZES = CONFIGS["1.00"].fixedPrizes;
@@ -533,7 +553,7 @@ function updateConfigUI(){
   var maxB=c.bountyDist[c.bountyDist.length-1];
   var minB=c.bountyDist[0];
   var alertEl=document.getElementById("res-prize-alert");
-  if(alertEl) alertEl.innerHTML="<strong>"+c.label+":</strong> &nbsp;<span class=\"pill p-blue\">1&deg; $"+fp[1].toFixed(2)+"</span> <span class=\"pill p-gray\">2&deg; $"+fp[2].toFixed(2)+"</span> <span class=\"pill p-gray\">3&deg; $"+fp[3].toFixed(2)+"</span> fixed &nbsp;+&nbsp; Mystery Bounty ("+minB.label+"&ndash;"+maxB.label+"). Places 4&ndash;9 = bounty only."+(c.approx?" <span style=\"color:var(--muted)\">Призи й баунті масштабовано від $1; бай-ін береться з файлів точно.</span>":"");
+  if(alertEl) alertEl.innerHTML="<strong>"+c.label+":</strong> &nbsp;<span class=\"pill p-blue\">1&deg; $"+fp[1].toFixed(2)+"</span> <span class=\"pill p-gray\">2&deg; $"+fp[2].toFixed(2)+"</span> <span class=\"pill p-gray\">3&deg; $"+fp[3].toFixed(2)+"</span> fixed &nbsp;+&nbsp; Mystery Bounty ("+minB.label+"&ndash;"+maxB.label+"). Places 4&ndash;9 = bounty only."+(c.approx===true?" <span style=\"color:var(--muted)\">Призи й баунті масштабовано від $1; бай-ін береться з файлів точно.</span>":c.approx==="fixed"?" <span style=\"color:var(--muted)\">Таблиця баунті офіційна; призи 1\u20133 місця масштабовано від $1.</span>":"");
   var biEl=document.getElementById("info-buyin");
   if(biEl) biEl.textContent="$"+(c.buyin+c.rake+c.bountyPool).toFixed(2)+" ("+c.buyin+"+"+c.rake+"+"+c.bountyPool+")";
   var pEl=document.getElementById("info-pool"); if(pEl) pEl.textContent="18\u00d7$"+c.bountyPool+" = $"+(18*c.bountyPool).toFixed(2);
@@ -2974,5 +2994,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.24</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.25</div>
 </body></html>
