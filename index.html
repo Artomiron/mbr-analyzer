@@ -2403,11 +2403,12 @@ function countKOFromBounty(RT) {
   return nko;
 }
 
-function findBountyCombos(cents,k) {
+function findBountyCombos(cents,k,tiers) {
+  var TT=tiers||TIERS;
   var combos=[], seen=new Set();
   function go(rem,left,cur,minI){
     if(left===0){if(rem===0){var key=cur.join(",");if(!seen.has(key)){seen.add(key);combos.push(cur.slice());}}}
-    else{for(var i=minI;i<TIERS.length;i++){if(TIERS[i]<=rem){cur.push(TIERS[i]);go(rem-TIERS[i],left-1,cur,i);cur.pop();}}}
+    else{for(var i=minI;i<TT.length;i++){if(TT[i]<=rem){cur.push(TT[i]);go(rem-TT[i],left-1,cur,i);cur.pop();}}}
   }
   go(cents,k,[],0);
   return combos;
@@ -2467,20 +2468,21 @@ function refreshResStatsCore() {
     sr("FT-TOP3",ftConv+"% <span style=\"font-size:11px;color:var(--faint)\">(norm 30-35%)</span>")+
     "</div></div><div class=\"div\"></div><div class=\"sec-l\">Place distribution</div>"+placeRows;
 
+  var ftCl=tierList().filter(function(k){return RT.some(function(t){return t.tier===k;});}).map(ensureCfg); if(!ftCl.length) ftCl=[cfg()];
   $e("res-ft-c").innerHTML=
-    "<div class=\"alert a-amber\" style=\"font-size:12px;margin-bottom:1rem\">Knockout = Mystery Bounty envelope. Fixed: <strong>1&deg;$"+cfg().fixedPrizes[1]+" &middot; 2&deg;$"+cfg().fixedPrizes[2]+" &middot; 3&deg;$"+cfg().fixedPrizes[3]+"</strong>.</div>"+
+    "<div class=\"alert a-amber\" style=\"font-size:12px;margin-bottom:1rem\">Knockout = Mystery Bounty envelope. Fixed: <strong>"+ftCl.map(function(c){return (ftCl.length>1?c.label+": ":"")+"1&deg;$"+c.fixedPrizes[1]+" &middot; 2&deg;$"+c.fixedPrizes[2]+" &middot; 3&deg;$"+c.fixedPrizes[3];}).join(" &nbsp;|&nbsp; ")+"</strong>.</div>"+
     "<div class=\"two-col\"><div><div class=\"sec-l\">FT stats</div>"+
     sr("FT appearances",madeFT+"/"+total+" ("+ftP+"%)") +
     sr("TOP3 from FT",itm+" ("+ftConv+"%)") +
     sr("Bounty earned","<span class=\"c-green\">$"+bountyTotal.toFixed(2)+"</span>")+
     sr("Fixed prizes","<span class=\"c-blue\">$"+fixedTotal.toFixed(2)+"</span>")+
-    "</div><div><div class=\"sec-l\">"+cfg().label+" payouts</div>"+
-    "<div style=\"font-size:13px;line-height:2.2;color:var(--muted)\">"+
-    "<div>"+pill("p-blue","1&deg; $"+cfg().fixedPrizes[1].toFixed(2))+" + bounties</div>"+
-    "<div>"+pill("p-gray","2&deg; $"+cfg().fixedPrizes[2].toFixed(2))+" + bounties</div>"+
-    "<div>"+pill("p-gray","3&deg; $"+cfg().fixedPrizes[3].toFixed(2))+" + bounties</div>"+
-    "<div style=\"font-size:12px;color:var(--faint)\">4-9 bounty only</div>"+
-    "</div></div></div>";
+    "</div><div>"+ftCl.map(function(c){return "<div class=\"sec-l\">"+c.label+" payouts</div>"+
+    "<div style=\"font-size:13px;line-height:2.2;color:var(--muted);margin-bottom:.6rem\">"+
+    "<div>"+pill("p-blue","1&deg; $"+c.fixedPrizes[1].toFixed(2))+" + bounties</div>"+
+    "<div>"+pill("p-gray","2&deg; $"+c.fixedPrizes[2].toFixed(2))+" + bounties</div>"+
+    "<div>"+pill("p-gray","3&deg; $"+c.fixedPrizes[3].toFixed(2))+" + bounties</div>"+
+    "<div style=\"font-size:12px;color:var(--faint)\">4-9 bounty only</div></div>";}).join("")+
+    "</div></div>";
 
   var koByTour2={};
   for(var i=0;i<HH.length;i++){
@@ -2490,6 +2492,7 @@ function refreshResStatsCore() {
     koByTour2[h.tid]++;
   }
 
+  function bountyHtml(RT,c){
   var nko=countKOFromBounty(RT);
 
   var tierCounts={}, extendedTourCount=0, EXT_MAX=8;
@@ -2501,10 +2504,10 @@ function refreshResStatsCore() {
     var cents=Math.round(t.bountyEarned*100);
     if(cents%25!==0) cents=Math.round(cents/25)*25;
     if(cents<=0) continue;
-    var combos=findBountyCombos(cents,tko);
+    var combos=findBountyCombos(cents,tko,c.tiers);
     if(!combos.length){
       // HH heuristic likely undercounted real eliminations — try more knockouts than detected
-      for(var extra=1;extra<=EXT_MAX&&!combos.length;extra++) combos=findBountyCombos(cents,tko+extra);
+      for(var extra=1;extra<=EXT_MAX&&!combos.length;extra++) combos=findBountyCombos(cents,tko+extra,c.tiers);
       if(combos.length) extendedTourCount++;
     }
     if(combos.length>=1){
@@ -2519,14 +2522,14 @@ function refreshResStatsCore() {
     }
   }
 
-  var expTotal=BOUNTY_DIST.reduce(function(s,d){return s+(d.val*d.prob*nko);},0);
+  var expTotal=c.bountyDist.reduce(function(s,d){return s+(d.val*d.prob*nko);},0);
   var deviation=bountyTotal-expTotal;
   var deviationPct=expTotal>0?Math.round(deviation/expTotal*100):0;
 
   var confirmedTotal=0, confirmedEarned=0;
   var distRows="";
-  for(var di=0;di<BOUNTY_DIST.length;di++){
-    var d=BOUNTY_DIST[di];
+  for(var di=0;di<c.bountyDist.length;di++){
+    var d=c.bountyDist[di];
     var ck=Math.round(d.val*100);
     var conf=tierCounts[ck]||0;
     var confEarned=parseFloat((conf*d.val).toFixed(2));
@@ -2562,8 +2565,8 @@ function refreshResStatsCore() {
     monthRows+="<tr><td>"+monthLabel(mk)+"</td><td>"+mv.tours+"</td><td class=\"c-green\">$"+mv.bounty.toFixed(2)+"</td><td>"+mko+"</td><td"+((mv.hhc||0)<(mv.bt||0)?" class=\"c-amber\"":"")+">"+(mv.bt?(mv.hhc||0)+"/"+mv.bt:"&mdash;")+"</td></tr>";
   }
 
-  $e("res-bounty-c").innerHTML=
-    "<div class=\"alert a-info\" style=\"font-size:12px;margin-bottom:1rem\">Bounty Pool = 18 &times; $"+cfg().bountyPool+" = <strong>$"+(18*cfg().bountyPool).toFixed(2)+"</strong> &middot; 9 envelopes on FT &middot; <strong>Avg EV = $"+cfg().avgBountyEV.toFixed(4)+"</strong>. Knockouts from Hand History only.</div>"+
+  return ""+
+    "<div class=\"alert a-info\" style=\"font-size:12px;margin-bottom:1rem\">Bounty Pool = 18 &times; $"+c.bountyPool+" = <strong>$"+(18*c.bountyPool).toFixed(2)+"</strong> &middot; 9 envelopes on FT &middot; <strong>Avg EV = $"+c.avgBountyEV.toFixed(4)+"</strong>. Knockouts from Hand History only.</div>"+
     (bountyCovered<bountyTours?"<div class=\"alert a-amber\" style=\"font-size:12px;margin-bottom:1rem\">No Hand History for "+(bountyTours-bountyCovered)+" of "+bountyTours+" tournaments with bounty &mdash; knockouts and \"Confirmed\" are understated. Add Hand History for those months.</div>":"")+
     "<div class=\"two-col\" style=\"margin-bottom:1rem\"><div><div class=\"sec-l\">Bounty stats</div>"+
     sr("Total bounty","<span class=\"c-green\">$"+bountyTotal.toFixed(2)+"</span>")+
@@ -2574,7 +2577,7 @@ function refreshResStatsCore() {
     sr("Avg bounty / KO",nko>0?"$"+(bountyTotal/nko).toFixed(2):"&mdash;")+
     "</div><div><div class=\"sec-l\">EV comparison</div>"+
     sr("Actual bounty","<span class=\"c-green\">$"+bountyTotal.toFixed(2)+"</span>")+
-    sr("Expected ("+nko+" &times; $"+AVG_BOUNTY_EV+")",nko>0?"$"+expTotal.toFixed(2):"&mdash;")+
+    sr("Expected ("+nko+" &times; $"+c.avgBountyEV+")",nko>0?"$"+expTotal.toFixed(2):"&mdash;")+
     sr("Deviation",nko>0?"<span class=\""+(deviation>=0?"c-green":"c-amber")+"\">"+(deviation>=0?"+":"")+"$"+deviation.toFixed(2)+" ("+(deviationPct>0?"+":"")+deviationPct+"%)</span>":"&mdash;")+
     "<div style=\"font-size:11px;color:var(--muted);margin-top:.4rem\">Need 500+ knockouts for significance.</div>"+
     "</div></div>"+
@@ -2584,6 +2587,11 @@ function refreshResStatsCore() {
     "<tbody>"+distRows+"</tbody></table></div>"+
     (monthRows?"<div class=\"div\"></div><div class=\"sec-l\">Bounty by month</div><table class=\"btable\"><thead><tr><th>Month</th><th>Tournaments</th><th>Bounty</th><th>KO (HH)</th><th>HH coverage</th></tr></thead><tbody>"+monthRows+"</tbody></table>":"")+
     "<div class=\"div\"></div><p style=\"font-size:12px;color:var(--muted)\"><strong>Confirmed</strong> - only mathematically possible combination"+(extendedTourCount>0?" (for "+extendedTourCount+" tournament(s) HH under-detected eliminations, so more knockouts than found in Hand History were assumed to make the math work)":"")+".</p>";
+  }
+  var bgroups=tierList().filter(function(k){return RT.some(function(t){return t.tier===k;});});
+  $e("res-bounty-c").innerHTML=bgroups.length>1
+    ? bgroups.map(function(k){ return "<div style=\"font-size:14px;font-weight:650;margin:.4rem 0 .8rem\">&#128181; "+tierLabel(k)+"</div>"+bountyHtml(RT.filter(function(t){return t.tier===k;}),ensureCfg(k)); }).join("<div class=\"div\" style=\"margin:1.6rem 0\"></div>")
+    : bountyHtml(RT,bgroups.length?ensureCfg(bgroups[0]):cfg());
 
   renderRL();
 
@@ -2996,5 +3004,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.26</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.27</div>
 </body></html>
