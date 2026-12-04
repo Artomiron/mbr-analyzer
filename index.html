@@ -2700,7 +2700,7 @@ function refreshResStatsCore() {
     confirmedTotal+=conf; confirmedEarned+=confEarned;
     var exp=parseFloat((d.prob*nko).toFixed(1));
     var expV=parseFloat((d.val*d.prob*nko).toFixed(2));
-    distRows+="<tr><td><strong>"+d.label+"</strong></td><td>"+(d.prob*100).toFixed(4)+"%</td>";
+    distRows+="<tr><td><strong>"+d.label+"</strong></td><td>"+(d.prob*100>=1?(d.prob*100).toFixed(1):(d.prob*100).toFixed(4))+"%</td>";
     distRows+="<td>"+(conf>0?"<strong style=\"color:var(--ok)\">"+conf+"&times;</strong>":"&mdash;")+"</td>";
     distRows+="<td>"+(conf>0?"<strong style=\"color:var(--ok)\">$"+confEarned.toFixed(2)+"</strong>":"&mdash;")+"</td>";
     distRows+="<td style=\"color:var(--faint)\">"+exp+"&times; / $"+expV+"</td></tr>";
@@ -3169,5 +3169,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.33</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.34</div>
 </body></html>
