@@ -588,7 +588,11 @@ async function loadState(){
     var rt=(await idbGet(db,"rt"))||[], hh=[];
     for(var i=0;i<meta.chunks;i++){ var c=await idbGet(db,"hh:"+i); if(c) hh=hh.concat(c); }
     db.close();
+    // migration: hands parsed by an older build have no exact KO count (koN) - redo it from the stored raw text
+    var koFix=0;
+    hh.forEach(function(h){ if(h.stage==="final"&&h.koN===undefined&&h.raw){ try{ var kx=koExact(h.raw); if(kx){ if(h.knockout!==(kx.n>0)||kx.n>1) koFix++; h.knockout=kx.n>0; h.koN=kx.n; } }catch(e){} } });
     allRT=rt; HH=hh; HHids=new Set(hh.map(function(h){return h.id;})); ftByTour=meta.ftByTour||{}; HHtours=meta.HHtours||{};
+    if(koFix) setTimeout(saveState,1500);
     return {rt:rt.length,hh:hh.length,saved:meta.saved};
   }catch(e){ return null; }
 }
@@ -3289,5 +3293,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.41</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.42</div>
 </body></html>
