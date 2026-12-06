@@ -2090,10 +2090,10 @@ function renderAllin(rsAll){
     "<div style=\"position:relative;height:260px;margin-bottom:1rem\"><canvas id=\"ai-chart\"></canvas></div>"+
     "<div class=\"sec-l\">Luck по місяцях</div><div style=\"position:relative;height:170px;margin-bottom:1rem\"><canvas id=\"ai-chart2\"></canvas></div>";
   // unlucky = got less than your equity as the favourite (loss or chop); lucky = got more than your equity as the underdog (win or chop).
-  // ranked by how far the result is from the expectation (share of the pot); pot size only breaks ties
+  // ranked by the luck shown on the card (bb vs expectation), so the list reads top-down by the number on the right
   var lrs=AIL==='hu'?rs.filter(function(r){return (r.np||2)===2;}):AIL==='mw'?rs.filter(function(r){return r.np>2;}):rs;
-  var bad=lrs.filter(function(r){return r.eq>1/(r.np||2)&&r.share<r.eq-0.005;}).sort(function(a,b){return ((b.eq-b.share)-(a.eq-a.share))||(b.P/b.bb-a.P/a.bb);});
-  var good=lrs.filter(function(r){return r.eq<1/(r.np||2)&&r.share>r.eq+0.005;}).sort(function(a,b){return ((b.share-b.eq)-(a.share-a.eq))||(b.P/b.bb-a.P/a.bb);});
+  var bad=lrs.filter(function(r){return r.eq>1/(r.np||2)&&r.share<r.eq-0.005;}).sort(function(a,b){return (a.luckBB-b.luckBB)||(b.P/b.bb-a.P/a.bb);});
+  var good=lrs.filter(function(r){return r.eq<1/(r.np||2)&&r.share>r.eq+0.005;}).sort(function(a,b){return (b.luckBB-a.luckBB)||(b.P/b.bb-a.P/a.bb);});
   var nBad=bad.length, nGood=good.length; if(!AIX){ bad=bad.slice(0,8); good=good.slice(0,8); }
   html+="<div class=\"month-grid\" style=\"margin:.2rem 0 .6rem\"><span style=\"font-size:12px;font-weight:600;color:var(--muted);align-self:center;margin-right:4px\">Списки:</span>"+
     [["all","Усі"],["hu","Хедз-ап"],["mw","Мультіпот (3+)"]].map(function(x){return "<div class=\"mchk "+(AIL===x[0]?"on":"")+"\" onclick=\"aiSetList('"+x[0]+"')\">"+x[1]+"</div>";}).join("")+((nBad>8||nGood>8)?"<div class=\"mchk "+(AIX?"on":"")+"\" style=\"margin-left:10px\" onclick=\"aiToggleAll()\">"+(AIX?"Показати топ-8":"Показати всі ("+nBad+" / "+nGood+")")+"</div>":"")+"</div>";
@@ -3302,5 +3302,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.43</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.44</div>
 </body></html>
