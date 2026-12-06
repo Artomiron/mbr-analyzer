@@ -1841,6 +1841,8 @@ function aiMulti(h,raw,shows){
     if(li===lv.length-1){ for(k in invs) amt+=Math.max(0,invs[k]-L); }
     layers.push({amt:amt,el:names.filter(function(n){return (invs[n]||0)>=L;})}); prev=L;
   });
+  var Pe=0; layers.forEach(function(L){ if(L.el.indexOf("Hero")>-1) Pe+=L.amt; });   // only the pots hero can win
+  if(Pe<=0) return null;
   var cards={}, used={}; shows.forEach(function(x){ cards[x.n]=x.c.map(aiCard); cards[x.n].forEach(function(c){used[c]=1;}); });
   var b0=fin.slice(0,b).map(aiCard); b0.forEach(function(c){used[c]=1;});
   var stk={}, sre=/^Seat \d+: (\S+) \(([\d,]+) in chips\)/gm, sm; while((sm=sre.exec(raw))) stk[sm[1]]=ch(sm[2]);
@@ -1860,13 +1862,13 @@ function aiMulti(h,raw,shows){
       var top=-1; layers.forEach(function(L,li){ if(L.el.indexOf(n)>-1) top=li; });
       if(top>-1) ko+=hf[top];
     });
-    return {share:cols.Hero/tot,cols:cols,ko:ko};
+    return {share:cols.Hero/Pe,cols:cols,ko:ko,hf0:hf[0]||0};
   }
   var act=run(fin.map(aiCard));
   var deck=[], c; for(c=0;c<52;c++) if(!used[c]) deck.push(c);
-  var need=5-b, n=0, sS=0, sS2=0, sK=0, outs={}, j, o;
+  var need=5-b, n=0, sS=0, sS2=0, sK=0, sM=0, outs={}, j, o;
   function add(board5){
-    o=run(board5); n++; sS+=o.share; sS2+=o.share*o.share; sK+=o.ko;
+    o=run(board5); n++; sS+=o.share; sS2+=o.share*o.share; sK+=o.ko; sM+=o.hf0;
     var key=names.map(function(nm){return Math.round(o.cols[nm]);}).join(",");
     if(outs[key]) outs[key].n++; else outs[key]={n:1,cols:o.cols};
   }
@@ -1874,7 +1876,7 @@ function aiMulti(h,raw,shows){
   if(need===1){ for(i=0;i<deck.length;i++) add(b0.concat([deck[i]])); }
   else if(need===2){ for(i=0;i<deck.length;i++) for(j=i+1;j<deck.length;j++) add(b0.concat([deck[i],deck[j]])); }
   else {
-    var seed=parseInt((h.id.match(/\d+/)||["1"])[0],10)||1, rng=aiRng(seed), S=2000, d=deck.slice(), s2, t;
+    var seed=parseInt((h.id.match(/\d+/)||["1"])[0],10)||1, rng=aiRng(seed), S=4000, d=deck.slice(), s2, t;   // same sampler as the replayer (rpEqN) so the numbers match
     for(s2=0;s2<S;s2++){
       for(i=0;i<need;i++){ j=i+Math.floor(rng()*(d.length-i)); t=d[i]; d[i]=d[j]; d[j]=t; }
       add(b0.concat(d.slice(0,need)));
@@ -1887,8 +1889,8 @@ function aiMulti(h,raw,shows){
     pl=[]; for(var nm in stk) pl.push({n:nm==="Hero"?0:names.indexOf(nm)>-1?1:2,s:stk[nm],i:invs[nm]||0,c:Math.round(act.cols[nm]||0),nm:nm});
     outsArr=Object.keys(outs).map(function(key){ var e=outs[key]; return {p:e.n/n,c:pl.map(function(q){return Math.round(e.cols[q.nm]||0);})}; });
   }
-  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:act.share,inv:invs.Hero||0,cov:heroStk>=maxV,pl:pl,outs:outsArr,
-    np:names.length,vr:vr,koL:act.ko-sK/n,luckBB:h.bb>0?(act.share-eq)*tot/h.bb:0,street:b,
+  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:Pe,share:act.share,inv:invs.Hero||0,cov:heroStk>=maxV,pl:pl,outs:outsArr,
+    np:names.length,eqMain:sM/n,vr:vr,koL:act.ko-sK/n,luckBB:h.bb>0?(act.share-eq)*Pe/h.bb:0,street:b,
     hc:hero.c.join(" "),vc:shows.filter(function(x){return x.n!=="Hero";}).map(function(x){return x.c.join(" ");}).join(" / "),board:fin.join(" ")};
 }
 function aiCompute1(h){
@@ -1931,7 +1933,7 @@ function aiAgg(arr){ var n=arr.length, eq=0, sh=0, lk=0; arr.forEach(function(r)
 function aiRowHtml(r,showTour){
   var res=r.share>=0.99?"won":(r.share<=0.01?"lost":"split");
   return "<div class=\"hi\" onclick=\"openHand('"+r.id+"')\"><div><div class=\"hi-name\">["+r.hc+"] vs ["+r.vc+"] <span class=\""+r.stage+"\">"+r.stage.toUpperCase()+"</span></div>"+
-    "<div class=\"hi-meta\">"+(r.np>2?"<b>мультіпот "+r.np+" гравці</b> &middot; ":"")+(r.street===0?"preflop":r.street===3?"flop":"turn")+" all-in &middot; board "+r.board+" &middot; <b>equity "+Math.round(r.eq*100)+"%</b> &middot; "+res+(showTour?" &middot; #"+r.tid:"")+"</div></div>"+
+    "<div class=\"hi-meta\">"+(r.np>2?"<b>мультіпот "+r.np+" гравці</b> &middot; ":"")+(r.street===0?"preflop":r.street===3?"flop":"turn")+" all-in &middot; board "+r.board+" &middot; <b>equity "+Math.round((r.eqMain!==undefined?r.eqMain:r.eq)*100)+"%</b>"+(r.eqMain!==undefined&&Math.abs(r.eqMain-r.eq)>=0.02?" <span style=\"color:var(--faint)\">(у всіх банках, де ви беретесь, "+Math.round(r.eq*100)+"%)</span>":"")+" &middot; "+res+(showTour?" &middot; #"+r.tid:"")+"</div></div>"+
     "<div style=\"font-size:13px;font-family:monospace;flex-shrink:0;font-weight:500;color:"+(r.luckBB>=0?"#059669":"#DC2626")+"\">"+(r.luckBB>=0?"+":"")+r.luckBB.toFixed(1)+"bb</div></div>";
 }
 var aiChart=null;
@@ -2321,7 +2323,7 @@ function rpLoad(h){
      "<div style=\"font-size:15px;font-weight:650\">Hand "+escH(h.id)+" <span class=\""+h.stage+"\">"+h.stage.toUpperCase()+"</span></div>"+
      "<div style=\"font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:2px\">Tournament #"+h.tid+" &middot; "+(h.date?tlFmtDate(h.date):"--")+" &middot; BB "+P.bb+" &middot; "+(P.seats.length)+" гравців</div></div>"+
      "<div style=\"display:flex;gap:6px;align-items:center;flex-wrap:wrap\">"+
-       (aiR?pill("p-amber","All-in equity "+Math.round(aiR.eq*100)+"% &middot; "+(aiR.luckBB>=0?"+":"")+aiR.luckBB.toFixed(1)+"bb vs EV"):"")+
+       (aiR?pill("p-amber","All-in equity "+Math.round((aiR.eqMain!==undefined?aiR.eqMain:aiR.eq)*100)+"% &middot; "+(aiR.luckBB>=0?"+":"")+aiR.luckBB.toFixed(1)+"bb vs EV"):"")+
        (h.knockout?pill("p-green","KNOCKOUT"+(P.ko.length>1?" ×"+P.ko.length:"")):"")+(koI&&koI.exact?pill("p-green","bounty +$"+koI.exact.toFixed(2)):"")+
        "<span class=\""+(res>=0?"hw":"hl")+"\" style=\"font-weight:650;font-size:15px\">Hero "+(res>=0?"+":"")+(Math.round(res*10)/10)+" bb</span>"+
        "<button class=\"btn\" onclick=\"rpClose()\" title=\"Esc\">&times; Закрити</button></div></div>"+
@@ -2620,7 +2622,7 @@ function showHand(id) {
   html+="<span class=\""+h.stage+"\">"+h.stage.toUpperCase()+"</span>";
   if(h.knockout) html+=pill("p-green","KNOCKOUT &#128176;");
   html+=pill(h.won?"p-green":"p-red",h.won?"+"+h.wonBB+"bb":"lost");
-  var aiR=aiHandResult(h); if(aiR) html+=pill("p-amber","All-in equity "+Math.round(aiR.eq*100)+"% &middot; "+(aiR.luckBB>=0?"+":"")+aiR.luckBB.toFixed(1)+"bb vs EV");
+  var aiR=aiHandResult(h); if(aiR) html+=pill("p-amber","All-in equity "+Math.round((aiR.eqMain!==undefined?aiR.eqMain:aiR.eq)*100)+"% &middot; "+(aiR.luckBB>=0?"+":"")+aiR.luckBB.toFixed(1)+"bb vs EV");
   html+="<button class=\"btn btn-primary\" style=\"padding:.15rem .7rem;font-size:12px\" onclick=\"openReplay('"+id+"')\">&#9654; Replay</button></div><pre style=\"background:var(--soft-2);padding:.875rem;border-radius:8px;border:0.5px solid var(--line);max-height:180px;overflow-y:auto;color:var(--muted)\">"+escH(h.raw.trim())+"</pre>";
   html+="<div id=\"oai-"+sid+"\" style=\"margin-top:.75rem\"></div>";
   $e("hh-hdi").innerHTML=html;
@@ -3285,5 +3287,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.38</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.40</div>
 </body></html>
