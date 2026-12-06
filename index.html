@@ -969,6 +969,34 @@ function normalizeHand(cards) {
 }
 
 function escRe(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");}
+// exact knockout detection for final-table hands: who busted, and who won the top side-pot layer holding the busted player's chips
+// returns {n} (number of players hero knocked out) or null when it cannot be decided (cards of a busted player unknown)
+function koExact(block){
+  var lines=block.split("\n"), shows={}, names=[], i, m, k;
+  for(i=0;i<lines.length;i++){
+    if(lines[i].indexOf("*** SUMMARY")===0) break;
+    m=lines[i].match(/^(\S+): shows \[([^\]]+)\]/); if(m&&!shows[m[1]]){ shows[m[1]]=m[2].split(" ").map(aiCard); names.push(m[1]); }
+  }
+  var bm=block.match(/\nBoard \[([^\]]+)\]/), fin=bm?(bm[1].match(/[2-9TJQKA][cdhs]/g)||[]):[];
+  var invs=invByPlayer(block), stk={}, sre=/^Seat \d+: (\S+) \(([\d,]+) in chips\)/gm, sm; while((sm=sre.exec(block))) stk[sm[1]]=ch(sm[2]);
+  var col={}, cr=/^(\S+) collected ([\d,]+) from pot/gm, cm; while((cm=cr.exec(block))) col[cm[1]]=(col[cm[1]]||0)+ch(cm[2]);
+  var busted=Object.keys(stk).filter(function(n){ return n!=="Hero"&&stk[n]-(invs[n]||0)+(col[n]||0)<=0; });
+  if(!busted.length) return {n:0};
+  if(fin.length!==5||names.indexOf("Hero")<0) return null;
+  for(i=0;i<busted.length;i++) if(names.indexOf(busted[i])<0) return null;
+  var lv=[]; names.forEach(function(n){ var v=invs[n]||0; if(v>0&&lv.indexOf(v)<0) lv.push(v); });
+  if(!lv.length) return null; lv.sort(function(x,y){return x-y;});
+  var board=fin.map(aiCard), sc={}; names.forEach(function(n){ sc[n]=aiScore7(shows[n].concat(board)); });
+  var layers=lv.map(function(L){ return names.filter(function(n){return (invs[n]||0)>=L;}); });
+  var ko=0;
+  busted.forEach(function(v){
+    var top=-1; layers.forEach(function(el,li){ if(el.indexOf(v)>-1) top=li; });
+    if(top<0) return;
+    var best=-1; layers[top].forEach(function(n){ if(sc[n]>best) best=sc[n]; });
+    if(sc.Hero===best&&layers[top].indexOf("Hero")>-1) ko++;
+  });
+  return {n:ko};
+}
 function parseGG(text,fname) {
   var blocks=text.split(/(?=Poker Hand #)/g).filter(function(b){return b.length>40;});
   var tourId="", tourName="";
@@ -1126,9 +1154,10 @@ function parseGG(text,fname) {
         }
       }
     }
+    if(h.stage==="final"){ var kx=null; try{ kx=koExact(block); }catch(e){ kx=null; } if(kx){ h.knockout=kx.n>0; h.koN=kx.n; } }
     h.allin=/Hero.*all-in/.test(block);
     // Ante KO: player with stack <= ante who folded and is absent in next hand (bi-1 = chronologically next)
-    if(h.stage==="final"&&h.won>0&&!h.knockout){
+    if(h.stage==="final"&&h.won>0&&!h.knockout&&h.koN===undefined){
       var anteKoM=block.match(/posts the ante (\d[\d,]*)/);
       var anteAmt=anteKoM?ch(anteKoM[1]):0;
       if(anteAmt>0){
@@ -1828,8 +1857,8 @@ function aiMulti(h,raw,shows){
     names.forEach(function(n){
       if(n==="Hero") return;
       if((stk[n]||0)-(invs[n]||0)+cols[n]>0.5) return;               // not knocked out
-      var num=0, den=0; layers.forEach(function(L,li){ if(L.el.indexOf(n)>-1){ num+=L.amt*hf[li]; den+=L.amt; } });
-      if(den>0) ko+=num/den;
+      var top=-1; layers.forEach(function(L,li){ if(L.el.indexOf(n)>-1) top=li; });
+      if(top>-1) ko+=hf[top];
     });
     return {share:cols.Hero/tot,cols:cols,ko:ko};
   }
@@ -2643,7 +2672,7 @@ function countKOFromBounty(RT) {
     var h=HH[i];
     if(!h.knockout||h.stage!=="final") continue;
     if(!koByTour[h.tid]) koByTour[h.tid]=0;
-    koByTour[h.tid]++;
+    koByTour[h.tid]+=(h.koN||1);
   }
   var nko=0;
   for(var i=0;i<RT.length;i++){
@@ -2740,7 +2769,7 @@ function refreshResStatsCore() {
     var h=HH[i];
     if(!h.knockout||h.stage!=="final") continue;
     if(!koByTour2[h.tid]) koByTour2[h.tid]=0;
-    koByTour2[h.tid]++;
+    koByTour2[h.tid]+=(h.koN||1);
   }
 
   function bountyHtml(RT,c){
@@ -2889,7 +2918,7 @@ function tlRange(){
 function renderRL() {
   var RT=filteredRT(), rf=$e("rfR").value, rg=tlRange();
   var koByTour={};
-  for(var i=0;i<HH.length;i++){ var h=HH[i]; if(!h.knockout||h.stage!=="final") continue; koByTour[h.tid]=(koByTour[h.tid]||0)+1; }
+  for(var i=0;i<HH.length;i++){ var h=HH[i]; if(!h.knockout||h.stage!=="final") continue; koByTour[h.tid]=(koByTour[h.tid]||0)+(h.koN||1); }
   var hasHH=HH.length>0;
   var rows=RT.filter(function(t){
     if(t.date&&(t.date<rg.from||t.date>=rg.to)) return false;
@@ -3256,5 +3285,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.37</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.38</div>
 </body></html>
