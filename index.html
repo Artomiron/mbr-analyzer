@@ -398,7 +398,7 @@ details[open]>summary::before{transform:rotate(90deg)}
     <div id="hhT-allin" style="display:none">
       <div class="card">
         <div class="card-hdr">🎲 All-in EV (справжня еквіті з шоудаунів)</div>
-        <div class="alert a-info" style="font-size:12px;margin-bottom:.875rem">Беруться роздачі, де hero і один суперник відкрили карти в олл-іні до завершення роздачі. Еквіті рахується точно (флоп і тьорн) або симуляцією 2500 розкладів (префлоп, результат стабільний). Luck = фактично отримано &minus; еквіті &times; банк, у bb. Мультивей і побічні банки пропускаються.</div>
+        <div class="alert a-info" style="font-size:12px;margin-bottom:.875rem">Беруться роздачі, де hero і суперник(и) відкрили карти в олл-іні до завершення роздачі. Еквіті рахується точно (флоп і тьорн) або симуляцією 2500 розкладів (префлоп, результат стабільний). Luck = фактично отримано &minus; еквіті &times; банк, у bb. Мультіпоти (3+ гравці) рахуються з урахуванням побічних банків.</div>
         <button class="btn btn-primary" onclick="runAllin()">↻ Перерахувати</button><span id="ai-prog" style="font-size:12px;color:var(--muted);margin-left:8px"></span>
         <div id="ai-res" style="margin-top:.875rem"></div>
       </div>
@@ -1792,6 +1792,76 @@ function invByPlayer(raw){
   }
   return inv;
 }
+// multiway all-in (3+ players showed): side pots split into layers; expectation = average over all runouts
+function aiMulti(h,raw,shows){
+  var hero=null, b=shows[0].b, i, k;
+  for(i=0;i<shows.length;i++){ if(shows[i].b!==b) return null; if(shows[i].n==="Hero") hero=shows[i]; }
+  if(!hero||b>4) return null;
+  var fin=(h.board||"").match(/[2-9TJQKA][cdhs]/g)||[]; if(fin.length!==5) return null;
+  var names=shows.map(function(x){return x.n;}), invs=invByPlayer(raw);
+  var col={}, tot=0, cr=/^(\S+) collected ([\d,]+) from pot/gm, cm;
+  while((cm=cr.exec(raw))){ col[cm[1]]=(col[cm[1]]||0)+ch(cm[2]); tot+=ch(cm[2]); }
+  for(k in col){ if(names.indexOf(k)<0) return null; }
+  var sumInv=0; for(k in invs) sumInv+=invs[k];
+  if(!tot||Math.abs(sumInv-tot)>1) return null;
+  var lv=[]; names.forEach(function(n){ var v=invs[n]||0; if(v>0&&lv.indexOf(v)<0) lv.push(v); });
+  if(!lv.length) return null; lv.sort(function(x,y){return x-y;});
+  var layers=[], prev=0;
+  lv.forEach(function(L,li){
+    var amt=0; for(k in invs) amt+=Math.min(invs[k],L)-Math.min(invs[k],prev);
+    if(li===lv.length-1){ for(k in invs) amt+=Math.max(0,invs[k]-L); }
+    layers.push({amt:amt,el:names.filter(function(n){return (invs[n]||0)>=L;})}); prev=L;
+  });
+  var cards={}, used={}; shows.forEach(function(x){ cards[x.n]=x.c.map(aiCard); cards[x.n].forEach(function(c){used[c]=1;}); });
+  var b0=fin.slice(0,b).map(aiCard); b0.forEach(function(c){used[c]=1;});
+  var stk={}, sre=/^Seat \d+: (\S+) \(([\d,]+) in chips\)/gm, sm; while((sm=sre.exec(raw))) stk[sm[1]]=ch(sm[2]);
+  function run(board5){
+    var sc={}, cols={}, hf=[], j;
+    names.forEach(function(n){ sc[n]=aiScore7(cards[n].concat(board5)); cols[n]=0; });
+    layers.forEach(function(L){
+      var best=-1; L.el.forEach(function(n){ if(sc[n]>best) best=sc[n]; });
+      var W=L.el.filter(function(n){return sc[n]===best;});
+      W.forEach(function(n){ cols[n]+=L.amt/W.length; });
+      hf.push(W.indexOf("Hero")>-1?1/W.length:0);
+    });
+    var ko=0;
+    names.forEach(function(n){
+      if(n==="Hero") return;
+      if((stk[n]||0)-(invs[n]||0)+cols[n]>0.5) return;               // not knocked out
+      var num=0, den=0; layers.forEach(function(L,li){ if(L.el.indexOf(n)>-1){ num+=L.amt*hf[li]; den+=L.amt; } });
+      if(den>0) ko+=num/den;
+    });
+    return {share:cols.Hero/tot,cols:cols,ko:ko};
+  }
+  var act=run(fin.map(aiCard));
+  var deck=[], c; for(c=0;c<52;c++) if(!used[c]) deck.push(c);
+  var need=5-b, n=0, sS=0, sS2=0, sK=0, outs={}, j, o;
+  function add(board5){
+    o=run(board5); n++; sS+=o.share; sS2+=o.share*o.share; sK+=o.ko;
+    var key=names.map(function(nm){return Math.round(o.cols[nm]);}).join(",");
+    if(outs[key]) outs[key].n++; else outs[key]={n:1,cols:o.cols};
+  }
+  var bb5=b0.slice();
+  if(need===1){ for(i=0;i<deck.length;i++) add(b0.concat([deck[i]])); }
+  else if(need===2){ for(i=0;i<deck.length;i++) for(j=i+1;j<deck.length;j++) add(b0.concat([deck[i],deck[j]])); }
+  else {
+    var seed=parseInt((h.id.match(/\d+/)||["1"])[0],10)||1, rng=aiRng(seed), S=2000, d=deck.slice(), s2, t;
+    for(s2=0;s2<S;s2++){
+      for(i=0;i<need;i++){ j=i+Math.floor(rng()*(d.length-i)); t=d[i]; d[i]=d[j]; d[j]=t; }
+      add(b0.concat(d.slice(0,need)));
+    }
+  }
+  var eq=sS/n, vr=Math.max(0,sS2/n-eq*eq), heroStk=stk.Hero||0, maxV=0;
+  names.forEach(function(nm){ if(nm!=="Hero"&&(stk[nm]||0)>maxV) maxV=stk[nm]||0; });
+  var pl=null, outsArr=null;
+  if(h.stage==="final"){
+    pl=[]; for(var nm in stk) pl.push({n:nm==="Hero"?0:names.indexOf(nm)>-1?1:2,s:stk[nm],i:invs[nm]||0,c:Math.round(act.cols[nm]||0),nm:nm});
+    outsArr=Object.keys(outs).map(function(key){ var e=outs[key]; return {p:e.n/n,c:pl.map(function(q){return Math.round(e.cols[q.nm]||0);})}; });
+  }
+  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:act.share,inv:invs.Hero||0,cov:heroStk>=maxV,pl:pl,outs:outsArr,
+    np:names.length,vr:vr,koL:act.ko-sK/n,luckBB:h.bb>0?(act.share-eq)*tot/h.bb:0,street:b,
+    hc:hero.c.join(" "),vc:shows.filter(function(x){return x.n!=="Hero";}).map(function(x){return x.c.join(" ");}).join(" / "),board:fin.join(" ")};
+}
 function aiCompute1(h){
   var raw=h.raw; if(!raw||raw.indexOf(": shows [")<0) return null;
   var lines=raw.split("\n"), board=[], shows=[], inSD=false, i, ln, m;
@@ -1804,6 +1874,7 @@ function aiCompute1(h){
     m=ln.match(/^(\S+): shows \[([^\]]+)\]/);
     if(m&&!inSD) shows.push({n:m[1],c:m[2].split(" "),b:board.length});
   }
+  if(shows.length>2) return aiMulti(h,raw,shows);
   if(shows.length!==2) return null;
   var hero=null, vil=null;
   shows.forEach(function(s){ if(s.n==="Hero") hero=s; else vil=s; });
@@ -1819,11 +1890,11 @@ function aiCompute1(h){
   var stk={}, sre=/^Seat \d+: (\S+) \(([\d,]+) in chips\)/gm, sm; while((sm=sre.exec(raw))) stk[sm[1]]=ch(sm[2]);
   var cov=(stk.Hero||0)>=(stk[vil.n]||0), pl=null;
   if(h.stage==="final"){ var invs=invByPlayer(raw); pl=[]; for(var nm in stk) pl.push({n:nm==="Hero"?0:nm===vil.n?1:2,s:stk[nm],i:invs[nm]||0,c:col[nm]||0}); }
-  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:heroCol/tot,inv:heroInv,cov:cov,pl:pl,
+  return {id:h.id,tid:h.tid,date:h.date,stage:h.stage,bb:h.bb,eq:eq,P:tot,share:heroCol/tot,inv:heroInv,cov:cov,pl:pl,np:2,
     luckBB:h.bb>0?(heroCol-eq*tot)/h.bb:0,street:hero.b,hc:hero.c.join(" "),vc:vil.c.join(" "),board:fin.join(" ")};
 }
 function aiHandResult(h){
-  if(h._ai!==undefined&&(h._ai===null||(h._ai.cov!==undefined&&h._ai.pl!==undefined))) return h._ai;
+  if(h._ai!==undefined&&(h._ai===null||(h._ai.np!==undefined&&h._ai.pl!==undefined))) return h._ai;
   var r=null; try{ r=aiCompute1(h); }catch(e){ r=null; }
   h._ai=r; return r;
 }
@@ -1831,7 +1902,7 @@ function aiAgg(arr){ var n=arr.length, eq=0, sh=0, lk=0; arr.forEach(function(r)
 function aiRowHtml(r,showTour){
   var res=r.share>=0.99?"won":(r.share<=0.01?"lost":"split");
   return "<div class=\"hi\" onclick=\"openHand('"+r.id+"')\"><div><div class=\"hi-name\">["+r.hc+"] vs ["+r.vc+"] <span class=\""+r.stage+"\">"+r.stage.toUpperCase()+"</span></div>"+
-    "<div class=\"hi-meta\">"+(r.street===0?"preflop":r.street===3?"flop":"turn")+" all-in &middot; board "+r.board+" &middot; <b>equity "+Math.round(r.eq*100)+"%</b> &middot; "+res+(showTour?" &middot; #"+r.tid:"")+"</div></div>"+
+    "<div class=\"hi-meta\">"+(r.np>2?"<b>мультіпот "+r.np+" гравці</b> &middot; ":"")+(r.street===0?"preflop":r.street===3?"flop":"turn")+" all-in &middot; board "+r.board+" &middot; <b>equity "+Math.round(r.eq*100)+"%</b> &middot; "+res+(showTour?" &middot; #"+r.tid:"")+"</div></div>"+
     "<div style=\"font-size:13px;font-family:monospace;flex-shrink:0;font-weight:500;color:"+(r.luckBB>=0?"#059669":"#DC2626")+"\">"+(r.luckBB>=0?"+":"")+r.luckBB.toFixed(1)+"bb</div></div>";
 }
 var aiChart=null;
@@ -1847,7 +1918,8 @@ async function runAllin(){
   $e("ai-prog").textContent="";
   renderAllin(out);
 }
-var AIALL=[], AIM="all", AI_START=1000;  // MBR starting stack, chips
+var AIALL=[], AIM="all", AIL="all", AI_START=1000;
+function aiSetList(k){ AIL=k; renderAllin(AIALL); }  // MBR starting stack, chips
 // ---- money value of all-in luck, by tournament stage ----
 // Malmuth-Harville ICM; stacks[0] is hero; pay = fixed prizes of places 1..3 (places 4-9 pay no fixed prize)
 function icmEq(stacks,pay){
@@ -1869,8 +1941,19 @@ function icmHeroVal(r,pay,hc,vc){
   if(st[0]<=0) return pay[others]||0;          // hero busts: finishes right below everybody still alive
   return icmEq(st,pay)[0];
 }
+function icmValCols(r,pay,cols){
+  var st=[0], others=0;
+  r.pl.forEach(function(p,ix){ var s=p.s-p.i+cols[ix]; if(p.n===0) st[0]=s; else if(s>0){ st.push(s); others++; } });
+  if(st[0]<=0) return pay[others]||0;
+  return icmEq(st,pay)[0];
+}
 function icmLuck(r,c){
   var pay=[c.fixedPrizes[1],c.fixedPrizes[2],c.fixedPrizes[3]];
+  if(r.outs){
+    var va0=icmValCols(r,pay,r.pl.map(function(p){return p.c;})), ev=0;
+    r.outs.forEach(function(o){ ev+=o.p*icmValCols(r,pay,o.c); });
+    return va0-ev;
+  }
   var va=icmHeroVal(r,pay,r.share*r.P,(1-r.share)*r.P), vw=icmHeroVal(r,pay,r.P,0), vl=icmHeroVal(r,pay,0,r.P);
   return va-(r.eq*vw+(1-r.eq)*vl);
 }
@@ -1888,10 +1971,10 @@ function aiMoneyHtml(rs){
   var S={rush:{n:0,eq:0,sh:0,v:0,lo:0,hi:0}, final:{n:0,eq:0,sh:0,v:0,fix:0,bo:0}};
   rs.forEach(function(r){
     var t=rtById[r.tid], c=t&&t.tier?ensureCfg(t.tier):cfg(), x=r.stage==="final"?S.final:S.rush;
-    x.n++; x.eq+=r.eq; x.sh+=r.share; x.v+=r.eq*(1-r.eq);
+    x.n++; x.eq+=r.eq; x.sh+=r.share; x.v+=(r.vr!==undefined?r.vr:r.eq*(1-r.eq));
     if(r.stage==="final"){
       if(r.pl) x.fix+=icmLuck(r,c);
-      if(r.cov) x.bo+=(r.share-r.eq)*c.avgBountyEV;
+      if(r.koL!==undefined) x.bo+=r.koL*c.avgBountyEV; else if(r.cov) x.bo+=(r.share-r.eq)*c.avgBountyEV;
     } else {
       var lin=r.luckBB*r.bb/AI_START*c.buyin;
       x.lo+=lin*AI_RUSH_LO; x.hi+=lin*rushHiFactor(c);
@@ -1928,7 +2011,7 @@ function aiMoneyHtml(rs){
     "<details style=\"font-size:12px;color:var(--muted);margin-bottom:1rem\"><summary style=\"cursor:pointer\">Як це рахується і що з цього випливає</summary>"+
     "<p style=\"margin:.4rem 0\"><b>Фінальний стіл</b>: для кожного олл-іну рахується ICM за реальними стеками всіх гравців за столом і фіксованими призами 1&ndash;3 місця. Luck = ICM-вартість фактичного результату &minus; середньозважена вартість обох можливих результатів за еквіті. До цього додається баунті: якщо ви перекривали суперника, (факт &minus; еквіті) &times; середній баунті. Баунті дається лише на ФС.</p>"+
     "<p style=\"margin:.4rem 0\"><b>Rush</b>: фішки переходять у ФС, але мають цінність, лише якщо дійти до нього. Тому luck у фішках переводиться в $ лінійно (1000 фішок &asymp; фіксований внесок бай-іну) з коефіцієнтом від "+AI_RUSH_LO.toFixed(1)+" до "+Math.round(rushHiFactor(cfg())*100)/100+" (верхня межа &mdash; ICM-вартість фішки на старті ФС).</p>"+
-    "<p style=\"margin:.4rem 0\"><b>«Вердикт»</b> порівнює фактичну кількість перемог з очікуваною за еквіті (σ = відхилення від очікування). Норма (|σ| &lt; 1) означає, що результат у шоудаунах пояснюється випадковістю, а не везінням чи невезінням. Це тест на luck, а не на якість гри: чи правильні ваші олл-іни й коли ви їх робите, показує вкладка «Аудит». Мультивей та олл-іни без відкритих карт не враховані; на малій вибірці дисперсія більша за будь-який luck.</p></details>";
+    "<p style=\"margin:.4rem 0\"><b>«Вердикт»</b> порівнює фактичну кількість перемог з очікуваною за еквіті (σ = відхилення від очікування). Норма (|σ| &lt; 1) означає, що результат у шоудаунах пояснюється випадковістю, а не везінням чи невезінням. Це тест на luck, а не на якість гри: чи правильні ваші олл-іни й коли ви їх робите, показує вкладка «Аудит». Олл-іни без відкритих карт не враховані; на малій вибірці дисперсія більша за будь-який luck.</p></details>";
 }
 function aiSetMonth(k){ AIM=k; renderAllin(AIALL); }
 function renderAllin(rsAll){
@@ -1952,7 +2035,7 @@ function renderAllin(rsAll){
     "<div class=\"sc\"><div class=\"sc-l\">Luck</div><div class=\"sc-v "+(all.luck>=0?"c-green":"c-red")+"\">"+(all.luck>=0?"+":"")+all.luck.toFixed(1)+"bb</div><div class=\"sc-s\">факт &minus; EV</div></div></div>";
   function row(name,a){ return a.n?"<tr><td>"+name+"</td><td>"+a.n+"</td><td>"+Math.round(a.eq*100)+"%</td><td>"+Math.round(a.sh*100)+"%</td><td>"+lk(a.luck)+"</td></tr>":""; }
   html+="<div style=\"overflow-x:auto\"><table class=\"btable\" style=\"min-width:420px;margin-bottom:1rem\"><thead><tr><th>Сегмент</th><th>Олл-інів</th><th>Очікув.</th><th>Факт</th><th>Luck</th></tr></thead><tbody>"+
-    row("Усі",all)+row("Rush",rush)+row("Фінал",fin)+row("Префлоп",pre)+row("Постфлоп",post)+
+    row("Усі",all)+row("Rush",rush)+row("Фінал",fin)+row("Префлоп",pre)+row("Постфлоп",post)+row("Хедз-ап",aiAgg(rs.filter(function(r){return (r.np||2)===2;})))+row("Мультіпот (3+)",aiAgg(rs.filter(function(r){return r.np>2;})))+
     row("Банк &lt; 15bb",aiAgg(rs.filter(function(r){return r.P/r.bb<15;})))+row("Банк 15&ndash;40bb",aiAgg(rs.filter(function(r){var q=r.P/r.bb; return q>=15&&q<40;})))+row("Банк &ge; 40bb",aiAgg(rs.filter(function(r){return r.P/r.bb>=40;})))+(mks.length>1?"<tr><td colspan=\"5\" style=\"padding-top:.7rem;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)\">По місяцях (усі олл-іни)</td></tr>"+mks.map(function(k){return row(monthLabel(k),aiAgg(rsAll.filter(function(r){return getMonthKey(r.date)===k;})));}).join(""):"")+"</tbody></table></div>";
   html+=aiMoneyHtml(rs);
   html+="<div class=\"sec-l\">Факт vs очікування (кумулятивно)</div>"+
@@ -1963,10 +2046,13 @@ function renderAllin(rsAll){
     "<div class=\"sec-l\">Luck по місяцях</div><div style=\"position:relative;height:170px;margin-bottom:1rem\"><canvas id=\"ai-chart2\"></canvas></div>";
   // unlucky = got less than your equity as the favourite (loss or chop); lucky = got more than your equity as the underdog (win or chop).
   // ranked by how far the result is from the expectation (share of the pot); pot size only breaks ties
-  var bad=rs.filter(function(r){return r.eq>0.5&&r.share<r.eq-0.005;}).sort(function(a,b){return ((b.eq-b.share)-(a.eq-a.share))||(b.P/b.bb-a.P/a.bb);}).slice(0,8);
-  var good=rs.filter(function(r){return r.eq<0.5&&r.share>r.eq+0.005;}).sort(function(a,b){return ((b.share-b.eq)-(a.share-a.eq))||(b.P/b.bb-a.P/a.bb);}).slice(0,8);
-  html+="<div class=\"two-col\"><div><div class=\"sec-l\" style=\"color:var(--bad)\">Найбільше не пощастило <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">недобрав як фаворит (програш або спліт)</span></div>"+(bad.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div>"+
-    "<div><div class=\"sec-l\" style=\"color:var(--ok)\">Найбільше пощастило <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">отримав більше як андердог (виграш або спліт)</span></div>"+(good.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div></div>";
+  var lrs=AIL==='hu'?rs.filter(function(r){return (r.np||2)===2;}):AIL==='mw'?rs.filter(function(r){return r.np>2;}):rs;
+  var bad=lrs.filter(function(r){return r.eq>1/(r.np||2)&&r.share<r.eq-0.005;}).sort(function(a,b){return ((b.eq-b.share)-(a.eq-a.share))||(b.P/b.bb-a.P/a.bb);}).slice(0,8);
+  var good=lrs.filter(function(r){return r.eq<1/(r.np||2)&&r.share>r.eq+0.005;}).sort(function(a,b){return ((b.share-b.eq)-(a.share-a.eq))||(b.P/b.bb-a.P/a.bb);}).slice(0,8);
+  html+="<div class=\"month-grid\" style=\"margin:.2rem 0 .6rem\"><span style=\"font-size:12px;font-weight:600;color:var(--muted);align-self:center;margin-right:4px\">Списки:</span>"+
+    [["all","Усі"],["hu","Хедз-ап"],["mw","Мультіпот (3+)"]].map(function(x){return "<div class=\"mchk "+(AIL===x[0]?"on":"")+"\" onclick=\"aiSetList('"+x[0]+"')\">"+x[1]+"</div>";}).join("")+"</div>";
+  html+="<div class=\"two-col\"><div><div class=\"sec-l\" style=\"color:var(--bad)\">Найбільше не пощастило <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">недобрав як фаворит (програш, спліт; у мультіпоті — еквіті вище рівної частки)</span></div>"+(bad.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div>"+
+    "<div><div class=\"sec-l\" style=\"color:var(--ok)\">Найбільше пощастило <span style=\"font-weight:400;font-size:11px;color:var(--muted)\">отримав більше як андердог (виграш, спліт; у мультіпоті — еквіті нижче рівної частки)</span></div>"+(good.map(function(r){return aiRowHtml(r,true);}).join("")||"<p style=\"color:var(--muted)\">&mdash;</p>")+"</div></div>";
   el.innerHTML=html;
   AIRS=rs; drawAiCharts();
 }
@@ -1982,7 +2068,7 @@ function drawAiCharts(){
   rs.forEach(function(r){
     var u=bbU?(r.bb>0?1/r.bb:0):1, inv=r.inv||0;
     var x=(r.share*r.P-inv)*u, y=(r.eq*r.P-inv)*u;
-    a+=x; e+=y; v+=Math.pow(r.P*u,2)*r.eq*(1-r.eq);
+    a+=x; e+=y; v+=Math.pow(r.P*u,2)*(r.vr!==undefined?r.vr:r.eq*(1-r.eq));
     var sd=Math.sqrt(v);
     act.push(+a.toFixed(2)); ev.push(+e.toFixed(2)); up.push(+(e+sd).toFixed(2)); lo.push(+(e-sd).toFixed(2));
     var mk=getMonthKey(r.date), m=months[mk]||(months[mk]={n:0,l:0,a:0,e:0}); m.n++; m.a+=x; m.e+=y; m.l+=x-y;
@@ -3170,5 +3256,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.35</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.37</div>
 </body></html>
