@@ -213,7 +213,7 @@ details[open]>summary::before{transform:rotate(90deg)}
 <div id="persist-note" style="display:none;font-size:12px;color:var(--muted);margin:-.75rem 0 1rem"></div>
 <div id="fs-bar" class="fsb" style="display:none"></div>
 <input type="file" id="fs-inp" webkitdirectory multiple style="display:none" onchange="fsPickFolder(this.files);this.value=''">
-<div class="info-grid">
+<div class="info-grid" id="info-grid">
   <div class="ic"><div class="ic-l">Format</div><div class="ic-v">18 players · 2 stages</div></div>
   <div class="ic"><div class="ic-l">Buy-in</div><div class="ic-v" id="info-buyin">$0.25 (0.125+0.02+0.105)</div></div>
   <div class="ic"><div class="ic-l">Rush Stage</div><div class="ic-v">5-max fast-fold</div></div>
@@ -558,6 +558,14 @@ function updateConfigUI(){
   if(biEl) biEl.textContent="$"+(c.buyin+c.rake+c.bountyPool).toFixed(2)+" ("+c.buyin+"+"+c.rake+"+"+c.bountyPool+")";
   var pEl=document.getElementById("info-pool"); if(pEl) pEl.textContent="18\u00d7$"+c.bountyPool+" = $"+(18*c.bountyPool).toFixed(2);
   var eEl=document.getElementById("info-avgev"); if(eEl) eEl.textContent="~$"+c.avgBountyEV;
+  updateInfoGrid();
+}
+// the format/buy-in strip describes one buy-in: hide it in the Trainer and when several buy-ins are mixed ("all")
+function updateInfoGrid(){
+  var g=document.getElementById("info-grid"); if(!g) return;
+  var tr=document.getElementById("M-tr"), inTr=tr&&tr.style.display!=="none"&&tr.style.display!=="";
+  var mixed=(typeof TIERSEL!=="undefined"&&TIERSEL==="all")&&tierList().length>1;
+  g.style.display=(inTr||mixed)?"none":"";
 }
 var PER_PAGE = 50;
 
@@ -720,6 +728,7 @@ function switchMain(n,b) {
   $e("M-res").style.display=n==="res"?"block":"none";
   $e("M-tr").style.display=n==="tr"?"block":"none";
   if(n==="res") updateStoredNotice();
+  updateInfoGrid();
   if(n==="tr"){ trPeriodNote(); trTab(TR.cur,trTabBtn(TR.cur)); }
 }
 function showAddMoreHH() { hhAppend=true; $e("HH-up").style.display="block"; $e("HH-res").style.display="none"; $e("hh-cnt").textContent=HH.length+" hands loaded"; $e("hh-go").disabled=false; }
@@ -1242,7 +1251,7 @@ function buildTierBar(){
   if(a) a.innerHTML=html(cr,""); if(b) b.innerHTML=html(ch2,"");
 }
 function setTier(k){
-  TIERSEL=k; syncTier(); buildTierBar();
+  TIERSEL=k; syncTier(); buildTierBar(); updateInfoGrid();
   if(allRT.length) refreshResStats();
   if(HH.length){ refreshHHStats(); }
   if($e("M-tr")&&$e("M-tr").style.display!=="none"){ trPeriodNote(); trTab(TR.cur,trTabBtn(TR.cur)); }
@@ -3293,5 +3302,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.42</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.43</div>
 </body></html>
