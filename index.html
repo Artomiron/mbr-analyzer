@@ -2726,6 +2726,7 @@ function refreshResStatsCore() {
   var profit=prize-invested, roi=invested>0?Math.round(profit/invested*100):0;
   var itmP=Math.round(itm/total*100), ftP=Math.round(madeFT/total*100);
   var ftConv=madeFT>0?Math.round(itm/madeFT*100):0;
+  var ftT=RT.filter(function(t){return t.madeFT;}), ftAvg=ftT.length?ftT.reduce(function(a,t){return a+t.place;},0)/ftT.length:0;  // avg finish among tournaments that reached the FT (PokerCraft: Final avg finish)
   $e("res-rtitle").textContent=(TIERSEL==="all"&&tierList().length>1?"Усі бай-іни":cfg().label)+" - Tournament Stats";
   $e("res-rsub").textContent=total+" tournaments";
   updateFilterCount();
@@ -2733,6 +2734,7 @@ function refreshResStatsCore() {
     "<div class=\"sc\"><div class=\"sc-l\">Tournaments</div><div class=\"sc-v c-blue\">"+total+"</div></div>"+
     "<div class=\"sc\"><div class=\"sc-l\">FT rate</div><div class=\"sc-v "+(ftP>=45?"c-green":"c-amber")+"\">"+ftP+"%</div><div class=\"sc-s\">exp~50%</div></div>"+
     "<div class=\"sc\"><div class=\"sc-l\">ITM (TOP 3)</div><div class=\"sc-v "+(itmP>=15?"c-green":"c-red")+"\">"+itmP+"%</div><div class=\"sc-s\">exp~16.7%</div></div>"+
+    "<div class=\"sc\"><div class=\"sc-l\">Final avg finish</div><div class=\"sc-v "+(ftAvg&&ftAvg<5?"c-green":"c-amber")+"\">"+(ftT.length?ftAvg.toFixed(2)+" <span style=\"font-size:.55em;color:var(--muted)\">/ 9</span>":"&mdash;")+"</div><div class=\"sc-s\">exp~5.0</div></div>"+
     "<div class=\"sc\"><div class=\"sc-l\">ROI</div><div class=\"sc-v "+(roi>=0?"c-green":"c-red")+"\">"+(roi>=0?"+":"")+roi+"%</div></div>"+
     "<div class=\"sc\"><div class=\"sc-l\">Profit</div><div class=\"sc-v "+(profit>=0?"c-green":"c-red")+"\">"+(profit>=0?"+":"")+profit.toFixed(2)+"$</div></div>"+
     "<div class=\"sc\"><div class=\"sc-l\">Bounty</div><div class=\"sc-v c-green\">$"+bountyTotal.toFixed(2)+"</div></div>";
@@ -3304,5 +3306,5 @@ function fmt(t) {
 </script>
 
 
-<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.46</div>
+<div id="app-ver" title="Версія збірки" style="position:fixed;right:10px;bottom:6px;font-size:11px;font-family:monospace;color:var(--faint);pointer-events:none;z-index:5">v1.47</div>
 </body></html>
